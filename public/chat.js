@@ -16,6 +16,10 @@ const ui = globalThis.JessieI18n ?? {
   getLanguage() { return "fr"; }, onChange() { return () => {}; }, apply() {},
 };
 ui.register({
+  "{sent} sur {total} photos confirmées. Réessaie les photos restantes dans {seconds} s.": "{sent} of {total} photos confirmed. Retry the remaining photos in {seconds} s.",
+  "Non envoyé. Réessaie cet envoi dans {seconds} s.": "Not sent. Retry this send in {seconds} s.",
+  "Confirmation en attente. Vérifie la conversation dans {seconds} s avant de réessayer cet envoi.": "Confirmation pending. Check the conversation in {seconds} s before retrying this send.",
+  "Patiente encore {seconds} s avant de réessayer.": "Please wait another {seconds} s before trying again.",
   "Ton brouillon texte a été retrouvé.": "Your text draft has been restored.",
   "Ton brouillon texte a été retrouvé. Ajoute à nouveau les pièces jointes.": "Your text draft has been restored. Add the attachments again.",
   "Un envoi reste à confirmer. Réessaie cet envoi pour reprendre la même demande.": "A send still needs confirmation. Retry this send to resume the same request.",
@@ -39,6 +43,9 @@ let generation = 0; let visibilityGeneration = 0; let selectionEpoch = 0;
 let selected = null; let csrf = null; let ready = false; let expiryTimer = null;
 let sessionOwner = null; let ownerCheck = null; let bootstrapTask = null; let pollEpoch = 0;
 let pollTimer = null; let cycleRunning = false; let retryDelay = 3000; let sessionCheckedAt = 0;
+// Absolute deadlines keep a shorter polling timer from overriding Retry-After.
+// A quota on one kind of media must not stop receiving or sending text.
+let sessionRetryAt = 0, sendRetryAt = 0, thumbnailRetryAt = 0, mediaProbeAt = 0;
 let inboxCursor = null; let inboxMore = false; let inboxLoading = false;
 let inboxRefreshCursor = null; let lastInboxRefresh = 0;
 let receivedEnabled = false, receivedLoading = false, receivedCursor = null, receivedMore = false, receivedEpoch = 0, receivedRefreshedAt = 0;
@@ -54,6 +61,7 @@ let photoPickerContext = null, pendingPhotoSelection = null, photoSelectionTask 
 let videoEnabled = false, videoCreationEnabled = false, videoVersion = 0, videoPreviewUrl = null, videoPreviewIdentity = null, videoTransfer = null;
 let videoGallery = null, videoGalleryBusy = false, videoGalleryVersion = 0, videoGalleryReturnFocus = null;
 const videoPlayers = new Map();
+let panelObserver = null;
 let panel = null; let panelVersion = 0; let panelBusy = false; let lightboxVersion = 0; let lightboxItem = null;
 let dialogReturnFocus = null; let lightboxReturnFocus = null;
 let lightboxBusy = false, lightboxScrollTop = null, lightboxTouch = null;
@@ -79,8 +87,8 @@ let selectedMessageSequence = null;
 // No message body, sender name, caption or persistent announcement log is kept.
 let messageAnnouncement = null;
 
-function notice(message, error = false, id = "chat-status") {
-  const node = el(id); if (message) ui.text(node, message); else ui.rawText(node, ""); node.classList.toggle("is-error", error);
+function notice(message, error = false, id = "chat-status", params = {}) {
+  const node = el(id); if (message) ui.text(node, message, params); else ui.rawText(node, ""); node.classList.toggle("is-error", error);
   if (id === "session-status" && (error || !message)) connectionLoading(false);
 }
 function clearMessageAnnouncement() {
@@ -248,19 +256,26 @@ function closeLightbox(restoreFocus = true) {
   if (restoreFocus && restoreScroll && belongsTo(currentState(), restoreScroll.id, restoreScroll.epoch)) el("message-scroll").scrollTop = restoreScroll.top;
 }
 function closeMedia(restoreFocus = true) {
+  panelObserver?.disconnect(); panelObserver = null;
   panelVersion += 1; panel = null; panelBusy = false; ui.forget(el("media-grid")); el("media-grid").replaceChildren();
   if (el("media-dialog").open) el("media-dialog").close();
   if (restoreFocus && !focusVisible(dialogReturnFocus) && !focusVisible(menuReturnFocus())) focusVisible(el("message-scroll"));
   dialogReturnFocus = null;
 }
-function clearImages() {
+function clearImages(keepAvatars = false) {
   photoObserver?.disconnect(); waitingPhotos.clear();
   for (const value of states.values()) revokeBatchPreviews(value.photoBatch);
   for (const image of el("photo-batch-list").querySelectorAll("img")) { image.removeAttribute("src"); delete image.dataset.assetId; }
   videoVersion += 1; clearVideoPlayers(); revokeVideoPreview(); closeVideoGallery(false);
   mediaVersion += 1;
   for (const record of imageRequests.values()) record.controller.abort(); imageRequests.clear();
-  imageUrls.clear(); revokePreview(); closeLightbox(false); closeMedia(false);
+  // Only an explicit inbox navigation can retain current, versioned avatars.
+  // Reuse still requires a fresh session proof in avatarImageUrl.
+  if (keepAvatars && visible() && role === "admin") {
+    const allowed = new Set([...inbox.keys()].map(id => avatarPaths.get(id)));
+    imageUrls.removeWhere(path => !allowed.has(path));
+  } else imageUrls.clear();
+  revokePreview(); closeLightbox(false); closeMedia(false);
   photoPreviewJob?.controller.abort();
   for (const [container, record] of avatarContainers) {
     if (container.isConnected) ui.rawText(container, record.initials);
@@ -269,7 +284,7 @@ function clearImages() {
   if (role === "client" && el("brand-avatar")) ui.rawText(el("brand-avatar"), "J");
   for (const image of el("messages").querySelectorAll("img")) image.removeAttribute("src");
 }
-function clearChat() {
+function clearChat({ keepAvatars = false } = {}) {
   photoPickerContext = pendingPhotoSelection = null;
   clearTimeout(historyFillTimer); historyFillTimer = null; historyAutoRemaining = 3; historyAutoBlocked = false; historyAutoArmed = false;
   historyObserver?.disconnect();
@@ -282,7 +297,7 @@ function clearChat() {
   closeQuickReplies();
   closeEmojis();
   clearMessageAnnouncement(); messageRows.clear();
-  clearImages();
+  clearImages(keepAvatars);
   ui.forget(el("messages")); el("messages").replaceChildren(); ui.text(el("peer-name"), "Messages privés");
   ui.text(el("conversation-status"), "Choisis une conversation.");
   el("message-body").value = ""; el("message-body").disabled = true; el("insert-line-break").disabled = true; el("send").disabled = true;
@@ -413,6 +428,7 @@ function clearPrivate({ purgeDrafts = false } = {}) {
   clearNotificationSettings();
   cancelConfirmation(); stopReconnect(); resumeTask = null; retryConnection(false);
   generation += 1; selectionEpoch += 1; visibilityGeneration += 1; ready = false; csrf = null;
+  sessionRetryAt = sendRetryAt = thumbnailRetryAt = mediaProbeAt = 0;
   clearReceived(); receivedEnabled = false;
   sessionOwner = null; ownerCheck = null; bootstrapTask = null; pollEpoch += 1; cycleRunning = false;
   olderBusy = false; newerBusy = false; sendBusy = false; readBusy = false; selectionLoading = false; eventRequests.clear();
@@ -451,10 +467,10 @@ function conversationLoading(pending) {
 }
 function retryConnection(show = true) { el("retry-connection").hidden = !show; if (show) connectionLoading(false); }
 function stopReconnect() { clearTimeout(reconnectTimer); reconnectTimer = null; }
-function scheduleReconnect() {
+function scheduleReconnect(retryAfter = 0) {
   stopReconnect();
   if (!visible() || loggingOut || reconnectAttempt >= 3) return;
-  const delay = [2000, 5000, 15000][reconnectAttempt++];
+  const delay = Math.max([2000, 5000, 15000][reconnectAttempt++], retryAfter * 1000, sessionRetryAt - Date.now());
   reconnectTimer = setTimeout(() => { reconnectTimer = null; void resumeConnection(); }, delay);
 }
 async function resumeConnection({ reset = false } = {}) {
@@ -479,7 +495,7 @@ async function resumeConnection({ reset = false } = {}) {
       if (error.stale || !fresh(ticket, true)) return;
       if (error.status === 401) { signOut(); return; }
       notice("La connexion est momentanément indisponible. Tes brouillons restent dans cet onglet.", true, "session-status");
-      retryConnection(); scheduleReconnect();
+      retryConnection(); scheduleReconnect(error.retryAfter);
     }
   })();
   try { return await task.promise; } finally { if (resumeTask === task) resumeTask = null; }
@@ -493,6 +509,11 @@ function signOut() {
 }
 function snapshot(state = null) { return { generation, visibilityGeneration, selectionEpoch, id: state?.id, epoch: state?.epoch }; }
 function fresh(ticket, account = false) { return ticket.generation === generation && ticket.visibilityGeneration === visibilityGeneration && (account || (ticket.selectionEpoch === selectionEpoch && (!ticket.id || belongsTo(currentState(), ticket.id, ticket.epoch)))); }
+function retrySeconds(response) {
+  const raw = response.headers?.get?.("Retry-After");
+  return typeof raw === "string" && /^[1-9][0-9]{0,3}$/.test(raw) ? Math.min(Number(raw), 3600) : undefined;
+}
+function remaining(deadline) { return Math.max(0, Math.ceil((deadline - Date.now()) / 1000)); }
 async function request(path, { body, rawBody, contentType, mutation = false, state = null, account = false, signal = null, verifyOwner = true, archive = false, photoPreparation = false, guard = null } = {}) {
   const owner = sessionOwner; const ticket = snapshot(state); const controller = new AbortController(); controllers.add(controller);
   const passwordChange = mutation && account && path === `/api/account/${role}/password`;
@@ -504,11 +525,14 @@ async function request(path, { body, rawBody, contentType, mutation = false, sta
   const headers = mutation ? { "Content-Type": contentType ?? "application/json", "X-CSRF-Token": csrf ?? "" } : {};
   const rawFormat = photoPreparation && typeof rawBody?.name === "string" ? /\.(dng|nef|arw|cr2|cr3|raf|rw2|orf|pef|srw)$/i.exec(rawBody.name)?.[1].toLowerCase() : null;
   if (rawFormat) headers["X-Image-Format"] = rawFormat;
+  let dispatched = false, refusal;
   try {
     if (mutation && verifyOwner && owner) await confirmOwner(ticket, owner, account);
     if (!fresh(ticket, account) || guard && !guard()) throw staleResponse();
     if (photoPreparation && controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
+    dispatched = true;
     const response = await fetch(path, { method: mutation ? "POST" : "GET", credentials: "same-origin", cache: "no-store", headers, body: mutation ? rawBody ?? JSON.stringify(body ?? {}) : undefined, signal: controller.signal });
+    if (response.status === 429) refusal = retrySeconds(response) ?? 5;
     let data, preparationError;
     if (photoPreparation && response.ok) {
       try {
@@ -535,13 +559,18 @@ async function request(path, { body, rawBody, contentType, mutation = false, sta
     if (!fresh(ticket, account) || guard && !guard()) throw staleResponse();
     if (preparationError) throw preparationError;
     if (!response.ok) {
-      const retry = response.headers?.get?.("Retry-After");
       throw Object.assign(new Error("request_failed"), { status: response.status, code: data.error,
-        retryAfter: typeof retry === "string" && /^[1-9][0-9]{0,3}$/.test(retry) ? Number(retry) : undefined });
+        retryAfter: refusal ?? retrySeconds(response) });
     }
     return data;
   } catch (error) {
     if (!fresh(ticket, account) || guard && !guard()) throw Object.assign(new Error("stale_response"), { stale: true });
+    if (error.status === 429) {
+      error.retryAfter = Math.max(refusal ?? 0, error.retryAfter ?? 5);
+      if (path === `${sessionBase}/session`) sessionRetryAt = Math.max(sessionRetryAt, Date.now() + error.retryAfter * 1000);
+      // A refused proof after a successful POST is not a refused POST.
+      error.notSent = !dispatched || Boolean(refusal);
+    }
     throw error;
   } finally { clearTimeout(timeout); signal?.removeEventListener("abort", abort); controllers.delete(controller); }
 }
@@ -579,6 +608,7 @@ async function refreshAndContinue() {
 }
 async function confirmOwner(ticket, owner, account = false) {
   if (!fresh(ticket, account) || !sameOwner(owner, sessionOwner) || !visible() || loggingOut) throw staleResponse();
+  if (sessionRetryAt > Date.now()) throw Object.assign(new Error("session_proof_unavailable"), { status: 429, retryAfter: remaining(sessionRetryAt) });
   // A response can belong to a new cookie even if this tab's own epoch did not
   // change. Prove the current session before adopting it. Concurrent responses
   // and cached thumbnails share a proof only before that GET is dispatched.
@@ -596,13 +626,25 @@ async function confirmOwner(ticket, owner, account = false) {
     if (error.stale || !fresh(ticket, account) || !sameOwner(owner, sessionOwner)) throw staleResponse();
     // This may follow a committed POST. A failed proof is never a definitive
     // rejection of that POST and must not release its original retry key.
-    throw Object.assign(new Error("session_proof_unavailable"), { status: error.status === 401 ? 401 : undefined });
+    // Never propagate an upload refusal code from a session check.
+    throw Object.assign(new Error("session_proof_unavailable"), {
+      status: [401, 429].includes(error.status) ? error.status : undefined, retryAfter: error.retryAfter,
+    });
   }
   if (result.changed) { await start({ session: result.session }); throw staleResponse(); }
   if (!fresh(ticket, account) || !sameOwner(owner, sessionOwner) || !visible() || loggingOut) throw staleResponse();
 }
 
 function conversationPath(state) { return `${chatBase}/conversations/${state.id}`; }
+function reportSendDelay(error, retry) {
+  if (error.status !== 429 || error.stale) return false;
+  sendRetryAt = Math.max(sendRetryAt, Date.now() + (error.retryAfter ?? 5) * 1000);
+  // A rejected retry says nothing about whether the original send arrived.
+  notice(error.notSent && !retry ? "Non envoyé. Réessaie cet envoi dans {seconds} s."
+    : "Confirmation en attente. Vérifie la conversation dans {seconds} s avant de réessayer cet envoi.",
+    true, "chat-status", { seconds: ui.numberParam(remaining(sendRetryAt)) });
+  return true;
+}
 function errorText(error) {
   if (error.status === 429) return "Trop de demandes. Patiente un moment avant de réessayer.";
   if (error.status === 409) return "Cet envoi a déjà été enregistré avec un contenu différent. Actualise l’historique avant de poursuivre.";
@@ -757,24 +799,35 @@ function validMediaUrl(path, state) {
   const id = "[0-9a-f]{32}";
   return new RegExp(`^${mediaBase}/(?:assets/${id}|conversations/${state.id}/messages/${id})/(?:full|thumb)$`).test(path);
 }
-async function imageUrl(path, state) {
+async function imageUrl(path, state, current = null) {
   if (!visible() || !validMediaUrl(path, state)) throw Object.assign(new Error("image_unavailable"), { stale: true });
+  const thumbnail = path.endsWith("/thumb");
+  const checkDelay = () => {
+    if (thumbnail && thumbnailRetryAt > Date.now()) throw Object.assign(new Error("image_unavailable"), { status: 429 });
+  };
+  if (!imageUrls.get(path)) checkDelay();
   const owner = sessionOwner; const ownerTicket = snapshot(state);
   await confirmOwner(ownerTicket, owner);
+  if (current && !current()) throw staleResponse();
   const cached = imageUrls.get(path); if (cached) return cached;
-  const inFlight = imageRequests.get(path); if (inFlight) return inFlight.promise;
+  const inFlight = imageRequests.get(path);
+  // A shared read may still be needed by a visible message outside the panel.
+  if (inFlight) { inFlight.current = null; return inFlight.promise; }
   const ticket = snapshot(state); const version = mediaVersion; const controller = new AbortController();
-  const record = { controller, promise: null };
+  const record = { controller, current, promise: null };
   record.promise = (async () => {
     const acquired = await acquireImageSlot(controller.signal); if (!acquired) throw Object.assign(new Error("stale_image"), { stale: true });
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
+      if (record.current && !record.current()) throw staleResponse();
+      checkDelay();
       const response = await fetch(path, { credentials: "same-origin", cache: "no-store", signal: controller.signal });
       if (controller.signal.aborted || !fresh(ticket) || version !== mediaVersion || !sameOwner(owner, sessionOwner) || !visible() || loggingOut) throw staleResponse();
       await confirmOwner(ticket, owner);
       if (controller.signal.aborted || !fresh(ticket) || version !== mediaVersion || !sameOwner(owner, sessionOwner) || !visible() || loggingOut) throw staleResponse();
       if (!response.ok) {
         if (response.status === 401 || (role === "client" && response.status === 403)) signOut();
+        if (thumbnail && response.status === 429) thumbnailRetryAt = Math.max(thumbnailRetryAt, Date.now() + (retrySeconds(response) ?? 5) * 1000);
         throw Object.assign(new Error("image_unavailable"), { status: response.status });
       }
       if (response.headers.get("Content-Type")?.split(";")[0] !== "image/jpeg") throw new Error("invalid_image_response");
@@ -795,11 +848,15 @@ function replacePhotoContents(container, child) {
 function photoStatus(container, source) {
   const status = document.createElement("span"); ui.text(status, source); replacePhotoContents(container, status);
 }
+function canRetryThumbnail(photo) {
+  return photo.dataset.failed === "true" && !photo.dataset.retried && thumbnailRetryAt <= Date.now() && sessionRetryAt <= Date.now();
+}
 function loadPhoto(container, media, state, { full = false, current = () => true } = {}) {
   const path = full ? media.fullUrl : media.thumbnailUrl;
+  if (container.dataset.failed === "true") container.dataset.retried = "true";
   delete container.dataset.loaded; delete container.dataset.failed;
   photoStatus(container, "Chargement de la photo…");
-  void imageUrl(path, state).then((url) => {
+  void imageUrl(path, state, current).then((url) => {
     if (!container.isConnected || !current() || !visible()) return;
     const image = document.createElement("img"); image.alt = ""; ui.attr(image, "aria-label", full ? "Photo privée agrandie" : "Photo privée"); image.decoding = "async";
     image.width = full ? media.width : media.thumbnailWidth; image.height = full ? media.height : media.thumbnailHeight;
@@ -831,8 +888,6 @@ function renderImageDraft(state) {
   renderPhotoBatch(state);
   el("message-body").maxLength = hasImage ? 1000 : 4096; el("message-body").required = !hasImage;
   ui.attr(el("message-body"), "placeholder", hasImage ? "Légende…" : role === "client" ? "Écris-moi…" : "Message…");
-  ui.text(el("composer-help"), hasImage ? "Photo privée · légende facultative de 1 000 caractères maximum" : "Message privé · 4 096 caractères maximum");
-  el("composer-help").classList.toggle("sr-only", !hasImage && el("message-body").value.length < 3896);
   el("cancel-image").disabled = Boolean(state.pending) || sendBusy;
   if (!draft && !pending) { revokePreview(); return; }
   const photoError = pending?.photoError ?? draft?.previewError;
@@ -936,8 +991,6 @@ function renderVideoDraft(state) {
   if (!hasVideo) { revokeVideoPreview(); return; }
   el("message-body").maxLength = 1000; el("message-body").required = false;
   ui.attr(el("message-body"), "placeholder", "Légende…");
-  ui.text(el("composer-help"), "Vidéo privée · MP4, 100 Mo maximum · légende facultative");
-  el("composer-help").classList.remove("sr-only");
   ui.text(el("video-draft-status"), pending?.stage === "sending" ? "Envoi de la vidéo…" : uploading ? "Transfert de la vidéo…" : draft?.invalid ? "Cette vidéo n’est plus disponible ou ce navigateur ne peut pas la lire." : "Une vidéo à envoyer");
   if (!visible() || !draft?.file || videoPreviewIdentity === draft.file) return;
   revokeVideoPreview(); videoPreviewIdentity = draft.file; videoPreviewUrl = URL.createObjectURL(draft.file);
@@ -1106,7 +1159,7 @@ async function removeOwnVideo(item, panel, button) {
 }
 
 async function refreshMediaCapability() {
-  photoPreparationCapability = null;
+  mediaProbeAt = 0; photoPreparationCapability = null;
   try {
     const value = await request(`${mediaBase}/capabilities`); mediaEnabled = value.enabled === true;
     const preparation = value.preparation;
@@ -1114,7 +1167,12 @@ async function refreshMediaCapability() {
       photoPreparationCapability = { maxOriginalBytes: Math.min(preparation.maxOriginalBytes, 134217728), maxOutputBytes: Math.min(preparation.maxOutputBytes, MAX_PREPARED_PHOTO_BYTES), maxPixels: Math.min(preparation.maxPixels, 64000000) };
     }
   }
-  catch (error) { if (error.stale) throw error; if (error.status === 404) mediaEnabled = false; else if (error.status === 401 || (role === "client" && error.status === 403)) { signOut(); throw error; } else mediaEnabled = false; }
+  catch (error) {
+    if (error.stale) throw error;
+    if (error.status === 401 || (role === "client" && error.status === 403)) { signOut(); throw error; }
+    mediaEnabled = false;
+    if (!error.status || error.status === 429 || error.status >= 500) mediaProbeAt = Date.now() + (error.retryAfter ?? 30) * 1000;
+  }
 }
 async function refreshCrmCapability() {
   if (role !== "admin") return;
@@ -1380,7 +1438,15 @@ async function sendPhotoSelection() {
     const messages = batch.items.filter(item => item.status === "sent").map(item => item.message);
     if (messages.length) { mergeMessages(state, messages); for (const message of messages) state.conversation.latestSequence = maxSequence(state.conversation.latestSequence, message.sequence); renderMessages(state, { ownSend: true }); }
     if (complete) { discardPhotoBatch(state); state.draft = ""; el("message-body").value = ""; notice("Toutes les photos ont été envoyées."); }
-    else notice("Certaines photos restent à envoyer. Réessaie uniquement celles-ci.", true);
+    else {
+      const limited = batch.items.find(item => item.error?.retryAfter);
+      if (limited) {
+        const seconds = limited.error.retryAfter;
+        if (limited.mediaId) sendRetryAt = Math.max(sendRetryAt, Date.now() + seconds * 1000);
+        notice("{sent} sur {total} photos confirmées. Réessaie les photos restantes dans {seconds} s.", true, "chat-status",
+          { sent: ui.numberParam(messages.length), total: ui.numberParam(batch.items.length), seconds: ui.numberParam(seconds) });
+      } else notice("Certaines photos restent à envoyer. Réessaie uniquement celles-ci.", true);
+    }
     schedulePolling(300);
   } catch (error) { await handleMediaError(error, state); }
   finally { if (fresh(ticket)) { sendBusy = false; renderMeta(state); } }
@@ -1451,6 +1517,8 @@ function renderMediaPanel() {
   const version = panelVersion; const grid = el("media-grid"), focused = document.activeElement;
   const focusedCard = [...grid.children].find((card) => card.contains(focused));
   const focusKey = focusedCard?.dataset.mediaKey, focusAction = focused?.dataset.mediaAction;
+  panelObserver?.disconnect(); panelObserver = null;
+  const thumbnails = new Map();
   const fragment = document.createDocumentFragment();
   let previousDay = null;
   for (const item of activePanel.items) {
@@ -1480,11 +1548,27 @@ function renderMediaPanel() {
       remove.addEventListener("click", () => { void removeOwnAsset(media, state, remove); }); actions.append(choose, remove); card.append(actions);
     }
     fragment.append(card);
-    // Start only after this fragment is attached, so late reads never populate
-    // a detached panel or an old conversation.
-    queueMicrotask(() => { if (panel === activePanel && version === panelVersion && photo.isConnected) loadPhoto(photo, media, state, { current: () => panel === activePanel && version === panelVersion && activePanel.items.includes(item) }); });
+    thumbnails.set(photo, () => {
+      const current = () => panel === activePanel && version === panelVersion && photo.isConnected && activePanel.items.includes(item);
+      if (current()) loadPhoto(photo, media, state, { current });
+    });
   }
   ui.forget(el("media-grid")); el("media-grid").replaceChildren(fragment); el("more-media").hidden = !activePanel.hasMore;
+  if (typeof IntersectionObserver === "function") {
+    const observer = new IntersectionObserver(entries => {
+      if (panelObserver !== observer) return;
+      for (const { target, isIntersecting } of entries) if (isIntersecting) {
+        observer.unobserve(target); thumbnails.get(target)?.();
+      }
+    }, { root: el("media-dialog"), rootMargin: "180px 0px" });
+    panelObserver = observer;
+    for (const photo of thumbnails.keys()) observer.observe(photo);
+  } else for (const load of thumbnails.values()) load();
+  activePanel.retryVisible = () => {
+    for (const [photo, load] of thumbnails) if (canRetryThumbnail(photo)) {
+      if (panelObserver) panelObserver.observe(photo); else load();
+    }
+  };
   ui.text(el("more-media"), activePanel.kind === "library" ? "Autres photos" : "Photos précédentes");
   if (focusKey && focusWasLost(focused)) {
     const card = [...grid.children].find((item) => item.dataset.mediaKey === focusKey);
@@ -1772,6 +1856,26 @@ async function loadInbox(more = false, refresh = false) {
     if (restorePaginator) restoreInboxPaginator(paginator, previousIds);
   } }
 }
+// Text edits never need to refresh contacts, avatars or attachment previews.
+function renderDraft(state) {
+  const conversation = state.conversation; if (!conversation) return;
+  const hasImage = Boolean(state.imageDraft || state.pending?.kind === "image" || state.photoBatch?.items.length);
+  const hasVideo = Boolean(state.videoDraft || state.pending?.kind === "video");
+  el("send").disabled = !conversation.canSend || Boolean(state.pending) || sendBusy || Boolean(pendingPhotoSelection) || !(hasImage || hasVideo ? validCaption(el("message-body").value) : validBody(el("message-body").value))
+    || hasVideo && (!videoCreationEnabled || state.videoDraft?.invalid || !state.videoDraft?.ready && !state.pending?.videoId);
+  if (hasVideo) {
+    ui.text(el("composer-help"), "Vidéo privée · MP4, 100 Mo maximum · légende facultative");
+    el("composer-help").classList.remove("sr-only");
+  } else {
+    ui.text(el("composer-help"), hasImage ? "Photo privée · légende facultative de 1 000 caractères maximum" : "Message privé · 4 096 caractères maximum");
+    el("composer-help").classList.toggle("sr-only", !hasImage && el("message-body").value.length < 3896);
+  }
+  if (!drafts.write(state) && state.draft.length) {
+    ui.text(el("composer-help"), "Ce navigateur ne peut pas garder ce brouillon après rechargement. Il reste dans cet onglet.");
+    el("composer-help").classList.remove("sr-only");
+  }
+  resizeComposer();
+}
 function renderMeta(state) {
   followupUI?.update(state?.conversation ?? null);
   conversationDownload?.update();
@@ -1786,13 +1890,9 @@ function renderMeta(state) {
   ui.text(el("conversation-status"), conversation.closedAt != null ? "Conversation fermée · historique disponible" : !conversation.canSend ? "Accès à l’envoi suspendu · historique disponible" : "Conversation privée");
   el("message-body").disabled = !conversation.canSend || Boolean(state.pending) || sendBusy || Boolean(state.photoBatch?.started);
   el("insert-line-break").disabled = el("message-body").disabled;
-  const hasImage = Boolean(state.imageDraft || state.pending?.kind === "image" || state.photoBatch?.items.length);
-  const hasVideo = Boolean(state.videoDraft || state.pending?.kind === "video");
   const sendLabel = state.photoBatch?.started ? "Réessayer les photos restantes" : "Envoyer";
   ui.text(el("send"), sendLabel); ui.attr(el("send"), "aria-label", sendLabel); ui.attr(el("send"), "title", sendLabel);
   el("send").classList.toggle("is-photo-retry", Boolean(state.photoBatch?.started));
-  el("send").disabled = !conversation.canSend || Boolean(state.pending) || sendBusy || Boolean(pendingPhotoSelection) || !(hasImage || hasVideo ? validCaption(el("message-body").value) : validBody(el("message-body").value))
-    || hasVideo && (!videoCreationEnabled || state.videoDraft?.invalid || !state.videoDraft?.ready && !state.pending?.videoId);
   el("photo-tools").hidden = !mediaEnabled && !videoCreationEnabled && role !== "admin"; el("open-gallery").hidden = !mediaEnabled;
   el("open-video-gallery").hidden = !videoEnabled;
   el("open-composer-tools").hidden = !mediaEnabled && !videoCreationEnabled && role !== "admin";
@@ -1808,11 +1908,7 @@ function renderMeta(state) {
   for (const id of ["pick-image", "open-library"]) el(id).disabled = !conversation.canSend || Boolean(state.pending) || sendBusy || Boolean(state.photoBatch?.started);
   renderImageDraft(state);
   renderVideoDraft(state);
-  if (!drafts.write(state) && state.draft.length) {
-    ui.text(el("composer-help"), "Ce navigateur ne peut pas garder ce brouillon après rechargement. Il reste dans cet onglet.");
-    el("composer-help").classList.remove("sr-only");
-  }
-  resizeComposer();
+  renderDraft(state);
   el("pending-controls").hidden = state.pending?.status !== "retry";
   el("retry-send").disabled = !conversation.canSend || sendBusy;
   el("older-messages").hidden = !state.hasMoreBefore; el("older-messages").disabled = olderBusy;
@@ -1911,6 +2007,7 @@ function startMessagePhoto(container) {
   const { row, message, state, version } = record;
   if (!ready || !visible() || el("workspace").hidden || !belongsTo(currentState(), state.id, state.epoch) || messageRows.get(message.sequence) !== row || version !== mediaVersion) return;
   waitingPhotos.delete(container); photoObserver?.unobserve(container);
+  if (row.mediaVersion !== version) { delete container.dataset.retried; delete container.dataset.failed; }
   const attempt = {}; row.mediaVersion = version; row.photoAttempt = attempt;
   const ticket = { id: state.id, epoch: state.epoch, messageId: message.id, mediaId: message.media.id };
   loadPhoto(container, message.media, state, { current: () => messageRows.get(message.sequence) === row
@@ -2001,7 +2098,7 @@ function renderMessages(state, { initial = false, ownSend = false, prepend = fal
     // Moving a live node also loses focus in some browsers. Insert only a new
     // or genuinely misplaced row; unchanged rows never leave their parent.
     if (container.children[index] !== row.article) container.insertBefore(row.article, container.children[index] ?? null);
-    if (row.photo && (row.mediaVersion !== mediaVersion || row.photo.dataset.failed === "true")) photos.push({ row, message });
+    if (row.photo && (row.mediaVersion !== mediaVersion || canRetryThumbnail(row.photo))) photos.push({ row, message });
   }
   el("empty-message").hidden = messages.length !== 0;
   ui.text(el("empty-message"), state.hasMoreBefore || state.hasMoreAfter ? "D’autres messages peuvent se trouver dans l’historique." : "Aucun message pour le moment.");
@@ -2051,7 +2148,7 @@ async function selectConversation(id, { focus = false, target = null } = {}) {
     if (states.size <= 8) break;
     if (cachedId !== id && !cached.draft && !cached.pending && !cached.imageDraft && !cached.videoDraft && !cached.photoBatch) states.delete(cachedId);
   }
-  clearChat(); el("workspace").classList.add("selected"); document.querySelector(".page").classList.add("has-conversation"); el("message-body").value = state.draft;
+  clearChat({ keepAvatars: true }); el("workspace").classList.add("selected"); document.querySelector(".page").classList.add("has-conversation"); el("message-body").value = state.draft;
   ui.rawText(el("peer-name"), inbox.get(id)?.peerName ?? "Jessie"); ui.text(el("conversation-status"), "Chargement de la conversation…");
   conversationLoading(true);
   renderInbox({ restoreFocus: !focus });
@@ -2187,26 +2284,40 @@ async function fetchEvents(state) {
 }
 function schedulePolling(delay = retryDelay) {
   if (!ready || !visible()) return;
-  clearTimeout(pollTimer); pollTimer = setTimeout(() => { void poll(); }, delay);
+  clearTimeout(pollTimer); pollTimer = setTimeout(() => { void poll(); }, Math.max(delay, sessionRetryAt - Date.now()));
 }
 async function poll() {
   if (!ready || !visible()) return;
+  if (sessionRetryAt > Date.now()) { schedulePolling(0); return; }
   if (cycleRunning) { schedulePolling(300); return; }
   if (selectionLoading) { schedulePolling(); return; }
   cycleRunning = true; const cycle = ++pollEpoch; const ticket = snapshot(); let catchup = false;
   try {
     if (Date.now() - sessionCheckedAt > 60000 && !await refreshAndContinue()) return;
+    if (mediaProbeAt && Date.now() >= mediaProbeAt) await refreshMediaCapability();
     if (role === "admin" && Date.now() - lastInboxRefresh >= 30000) await loadInbox(false, true);
     const state = currentState(); if (state) catchup = await fetchEvents(state);
     else if (role === "admin" && receivedEnabled && !receivedExpanded && el("received-list")?.parentElement?.scrollTop < 48 && Date.now() - receivedRefreshedAt >= 15000) await loadReceived();
+    panel?.retryVisible?.();
     void announcementUI?.refresh();
-    retryDelay = 3000; notice("");
-  } catch (error) { if (!error.stale) { retryDelay = Math.min(30000, retryDelay * 2); await handleError(error, currentState()); } }
+    retryDelay = 3000;
+    if (sendRetryAt <= Date.now()) notice("");
+  } catch (error) {
+    if (!error.stale) {
+      retryDelay = Math.max(Math.min(30000, retryDelay * 2), (error.retryAfter ?? 0) * 1000);
+      await handleError(error, currentState());
+    }
+  }
   finally { if (cycle === pollEpoch) { cycleRunning = false; if (fresh(ticket)) schedulePolling(catchup ? 300 : retryDelay); } }
 }
 function newClientId() { return [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join(""); }
 async function sendMessage(retry = false) {
   if (pendingPhotoSelection) return;
+  const wait = remaining(Math.max(sendRetryAt, sessionRetryAt));
+  if (wait) {
+    notice("Patiente encore {seconds} s avant de réessayer.", true, "chat-status", { seconds: ui.numberParam(wait) });
+    return;
+  }
   if (currentState()?.photoBatch?.items.length) { await sendPhotoSelection(); return; }
   const state = currentState(); if (!state || sendBusy || !state.conversation?.canSend || (retry && !state.pending) || (!retry && state.pending)) return;
   const reply = {}; captureReply(state, reply);
@@ -2230,7 +2341,8 @@ async function sendMessage(retry = false) {
   } catch (error) {
     // An event may have acknowledged this request while its HTTP response was lost.
     if (!error.stale && state.pending && !rejectPendingSend(state, error.status)) retrySend(state);
-    await handleError(error, state);
+    if (!error.stale && state.pending !== pending && error.status === 429) return;
+    if (!reportSendDelay(error, retry)) await handleError(error, state);
   } finally { if (fresh(ticket)) { sendBusy = false; renderMeta(state); } }
 }
 async function sendImage(retry = false, reply = null) {
@@ -2282,7 +2394,7 @@ async function sendImage(retry = false, reply = null) {
       state.pending = null; if (draft && state.imageDraft === draft) draft.previewError = error;
     } else if (!error.stale && state.pending && !rejectPendingImageSend(state, error.status)) retrySend(state);
     if (!error.stale && fresh(ticket) && state.pending === pending) pending.photoError = { status: error.status, code: error.code };
-    await handleMediaError(error, state);
+    if (!pending.mediaId || !reportSendDelay(error, retry)) await handleMediaError(error, state);
   } finally { if (fresh(ticket)) { sendBusy = false; renderMeta(state); } }
 }
 async function sendVideo(retry = false, reply = null) {
@@ -2319,7 +2431,7 @@ async function sendVideo(retry = false, reply = null) {
     } else if (!error.stale && state.pending) {
       if (!rejectPendingVideoSend(state, error.status)) retrySend(state);
       if ([401, 403].includes(error.status)) await handleError(error, state);
-      else notice(videoErrorText(error), true);
+      else if (!pending.videoId || !reportSendDelay(error, retry)) notice(videoErrorText(error), true);
     }
   } finally {
     controllers.delete(transfer.controller);
@@ -2341,7 +2453,7 @@ async function deleteMessage(state, message, button) {
 }
 function scheduleRead() { clearTimeout(readTimer); if (ready && visible()) readTimer = setTimeout(() => { void markRead(); }, 150); }
 async function markRead() {
-  const state = currentState(); if (!state || !state.conversation || readBusy || !visible()) return;
+  const state = currentState(); if (!state || !state.conversation || readBusy || !visible() || sessionRetryAt > Date.now()) return;
   const ticket = snapshot(state);
   const scroll = el("message-scroll"); const box = scroll.getBoundingClientRect();
   const visibleSequences = [...el("messages").children].filter((node) => { const rect = node.getBoundingClientRect(); return rect.bottom > box.top + 12 && rect.top < box.bottom - 12; }).map((node) => node.dataset.sequence);
@@ -2436,7 +2548,7 @@ function renderEmojis(rebuildCategories = false) {
         context.draft = result.value;
         context.start = context.end = result.caret;
         textarea.setSelectionRange?.(result.caret, result.caret);
-        renderMeta(state);
+        renderDraft(state);
         focusVisible(button);
         notice("Emoji ajouté au brouillon. Relis le message avant de l’envoyer.", false, "emoji-status");
       } catch {
@@ -2500,7 +2612,7 @@ function insertQuickReply(text) {
   if (!(state.imageDraft || state.videoDraft ? validCaption(value) : validBody(value))) {
     notice("Cette réponse ne peut pas être ajoutée. Raccourcis ou corrige le brouillon puis réessaie.", true, "quick-replies-status"); return;
   }
-  el("message-body").value = value; state.draft = value; closeQuickReplies(true, true); renderMeta(state);
+  el("message-body").value = value; state.draft = value; closeQuickReplies(true, true); renderDraft(state);
   el("message-body").setSelectionRange?.(value.length, value.length);
   notice("Réponse ajoutée au brouillon. Relis le message avant de l’envoyer.");
 }
@@ -2687,9 +2799,9 @@ el("insert-line-break").addEventListener("click", () => {
   if (value.length - (end - start) + 1 > 4096) return;
   textarea.value = value.slice(0, start) + "\n" + value.slice(end);
   textarea.setSelectionRange(start + 1, start + 1);
-  state.draft = textarea.value; renderMeta(state);
+  state.draft = textarea.value; renderDraft(state);
 });
-el("message-body").addEventListener("input", () => { const state = currentState(); if (state) { state.draft = el("message-body").value; renderMeta(state); } });
+el("message-body").addEventListener("input", () => { const state = currentState(); if (state) { state.draft = el("message-body").value; renderDraft(state); } });
 el("retry-send").addEventListener("click", () => { void sendWithFocus(true, el("retry-send")); });
 el("pick-image").addEventListener("click", () => { if (!el("pick-image").disabled) { photoPickerContext = photoSelectionContext(); closeComposerTools(); el("image-file").click(); focusVisible(el("open-composer-tools")); } });
 el("image-file").addEventListener("change", chooseFile);
@@ -2783,7 +2895,7 @@ for (const type of ["wheel", "touchmove", "keydown", "pointerdown"]) el("message
 el("back-to-inbox").addEventListener("click", () => {
   const state = currentState(); const returnId = state?.id;
   if (state) { state.draft = el("message-body").value; if (state.pending?.status === "sending") retrySend(state); }
-  selectionEpoch += 1; abortRequests(true); inboxLoading = false; selected = null; crm?.selectConversation(null); clearChat(); renderInbox(); schedulePolling();
+  selectionEpoch += 1; abortRequests(true); inboxLoading = false; selected = null; crm?.selectConversation(null); clearChat({ keepAvatars: true }); renderInbox(); schedulePolling();
   selectionLoading = false; el("workspace").classList.remove("show-clients");
   void loadReceived(); if (!focusVisible(el("received-title"))) focusInbox(returnId);
 });
@@ -2944,7 +3056,7 @@ async function start({ session = null } = {}) {
       if (error.stale || !fresh(task.ticket, true)) return;
       if (error.status === 401 || error.status === 403) { signOut(); return; }
       clearPrivate(); notice(error.status === 404 ? "La messagerie n’est pas encore activée. Consulte ton accès pour revenir plus tard." : "La connexion est momentanément indisponible. Réessaie dans un instant.", true, "session-status");
-      retryConnection(); if (error.status !== 404) scheduleReconnect();
+      retryConnection(); if (error.status !== 404) scheduleReconnect(error.retryAfter);
     }
   })();
   try { return await task.promise; }

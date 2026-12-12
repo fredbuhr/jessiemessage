@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
-import { createRequestAdmission } from "./http/admission.mjs";
+import { createRequestAdmission, createRefusalCounter } from "./http/admission.mjs";
 import { createShutdown } from "./lifecycle.mjs";
 import { createEntryHandler } from "./entry/http.mjs";
 import { createRequestOriginGuard, isOriginFormTarget, RequestOriginError } from "./http/request-origin.mjs";
@@ -108,6 +108,19 @@ function reply(response, method, statusCode, contentType, body, headers = {}) {
   response.end(method === "HEAD" ? undefined : body);
 }
 
+// Admission happens before authentication. Keep the retry page public, with
+// no account or query data and no automatic refresh while the quota is full.
+function chatRetryPage(pathname, seconds, english) {
+  const title = english ? "Please wait a moment" : "Un instant avant de reprendre";
+  const help = english ? `Wait ${seconds} s before reopening your messages.` : `Attends ${seconds} s avant de rouvrir ta messagerie.`;
+  return `<!doctype html><html lang="${english ? "en" : "fr"}"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow">
+    <title>${title} · JessieMessage</title><link rel="stylesheet" href="/entry.css"></head>
+    <body class="page"><main class="entry-main"><div><p class="eyebrow">JessieMessage</p><h1>${title}</h1></div>
+    <div class="entry-panel"><p class="subtitle">${help}</p>
+    <a class="button primary" href="${pathname}">${english ? "Reopen messages" : "Rouvrir la messagerie"}</a></div></main></body></html>`;
+}
+
 export function createAppServer({ authHandler, accessHandler, chatHandler, mediaHandler, videoHandler, profileHandler, passwordHandler, crmHandler, resetHandler, readinessHandler, broadcastHandler, announcementsHandler, tasksHandler, quickRepliesHandler, notificationsHandler, backupHandler, privacyHandler, closureHandler,
   entryHandler = createEntryHandler(), admission = createRequestAdmission(), operations = null, requestOrigin = null,
   legacyHandlers = null, transitionHandler = null, parentGateway = false } = {}) {
@@ -138,6 +151,7 @@ export function createAppServer({ authHandler, accessHandler, chatHandler, media
     "/crm.js", "/crm-model.js", "/crm.css", "/private-archive.js", "/client-archive.js", "/conversation-download.js", "/readiness.js", "/readiness-model.js", "/readiness.css",
     "/admin/announcements", "/announcements.js", "/announcements-model.js", "/announcements.css", "/announcement-banner.js", "/announcement-banner.css",
     "/admin/tasks", "/tasks.js", "/tasks-model.js", "/tasks.css", "/admin/media", "/media-library-page.js", "/media-library-model.js", "/media-library-page.css", "/i18n-media-library.js", ...heicDecoderFiles.keys()]);
+  const countRefusal = createRefusalCounter(event => console.info(`JessieMessage operations ${JSON.stringify(event)}`));
   let draining = false;
   let pendingRequests = 0;
   const requestWaiters = new Set();
@@ -203,13 +217,20 @@ export function createAppServer({ authHandler, accessHandler, chatHandler, media
     try {
       if ((privateHandlers.length || pathname === "/api/entry") && (pathname.startsWith("/api/") && pathname !== "/api/health" || protectedFiles.has(pathname))) {
         done = admission.enter(request, response);
+        response.once("finish", () => {
+          if (response.statusCode === 429) countRefusal(pathname, null, Number(response.getHeader("Retry-After")));
+        });
       }
     } catch (error) {
       const limited = ["REQUEST_RATE_LIMIT", "REQUEST_BUSY"].includes(error?.code);
       const retry = Number.isSafeInteger(error?.retryAfter) ? Math.max(1, Math.min(60, error.retryAfter)) : 5;
-      response.writeHead(limited ? 429 : 503, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8", Connection: "close",
-        ...(limited ? { "Retry-After": String(retry) } : {}) });
-      response.end(method === "HEAD" ? undefined : JSON.stringify({ error: limited ? "try_again_later" : "service_unavailable" }));
+      if (limited) countRefusal(pathname, error, retry);
+      const page = limited && (method === "GET" || method === "HEAD") && (pathname === "/messages" || pathname === "/admin/messages")
+        && (request.headers["sec-fetch-mode"] === "navigate" || /(?:^|,)\s*text\/html\s*(?:[,;]|$)/i.test(request.headers.accept));
+      const body = page ? chatRetryPage(pathname, retry, /^en\b/i.test(request.headers["accept-language"]))
+        : JSON.stringify({ error: limited ? "try_again_later" : "service_unavailable" });
+      reply(response, method, limited ? 429 : 503, page ? "text/html; charset=utf-8" : "application/json; charset=utf-8",
+        body, { Connection: "close", ...(limited ? { "Retry-After": String(retry) } : {}) });
       request.resume();
       return;
     }

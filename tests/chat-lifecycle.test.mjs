@@ -2845,3 +2845,155 @@ test("an old profile conversion callback cannot upload after account or CSRF rep
     assert.equal(posted, 0); assert.equal(f.inspect().sessionOwner.csrf, "B".repeat(43));
   });
 });
+
+test("admin typing stays local with and without a cached contact avatar, while keeping the draft and send validation", async () => {
+  for (const avatar of [true, false]) {
+    const store = persistentTabStore();
+    const f = harness({ currentSession: session(1, "A".repeat(43), "admin"), draftStorage: store,
+      intercept: path => path === "/api/chat/admin/capabilities" ? response(200, { enabled: true, profile: { enabled: true, avatars: true } })
+        : path.includes("/avatar?v=1") ? avatarResponse() : undefined });
+    const conversation = f.conversation();
+    if (avatar) conversation.peerAvatar = { version: "1", url: `/api/profile/admin/conversations/${conversation.id}/avatar?v=1` };
+    await readyDraftFixture(f);
+    await f.context.selectConversation(conversation.id); await flush();
+    const contact = f.element("conversations").firstChild, before = f.calls.length;
+    assert.equal(Boolean(contact.querySelector("img")), avatar);
+    for (let i = 1; i <= 300; i++) await enterPersistentDraft(f, "a".repeat(i));
+    assert.equal(f.calls.length, before);
+    assert.equal(f.element("conversations").firstChild, contact);
+    assert.equal(f.element("send").disabled, false);
+    assert.ok([...store.values.values()].some(value => value.includes("a".repeat(300))));
+    await enterPersistentDraft(f, "  ");
+    assert.equal(f.element("send").disabled, true);
+  }
+});
+
+test("admin navigation reuses authorized inbox avatars and hides and revokes them when the tab is hidden", async () => {
+  const f = harness({ currentSession: session(1, "A".repeat(43), "admin"),
+    intercept: path => path === "/api/chat/admin/capabilities" ? response(200, { enabled: true, profile: { enabled: true, avatars: true } })
+      : path.includes("/avatar?v=1") ? avatarResponse() : undefined });
+  const conversation = f.conversation();
+  conversation.peerAvatar = { version: "1", url: `/api/profile/admin/conversations/${conversation.id}/avatar?v=1` };
+  await readyDraftFixture(f); await flush();
+  const url = f.element("conversations").querySelector("img").src;
+  await f.context.selectConversation(conversation.id); await flush();
+  assert.equal(f.element("peer-avatar").querySelector("img").src, url);
+  await f.click("back-to-inbox");
+  assert.equal(f.element("conversations").querySelector("img").src, url);
+  assert.equal(f.calls.filter(call => call.path.includes("/avatar?v=1")).length, 1);
+  await f.hide();
+  assert.ok(f.revoked.includes(url));
+  assert.equal(f.element("conversations").querySelectorAll("img").length, 0);
+});
+
+test("photo panels load only nearby thumbnails, drop queued work on close and ignore late intersections", async () => {
+  for (const kind of ["gallery", "library"]) {
+    const held = pause();
+    const f = harness({ intercept: path => {
+      if (path === "/api/media/client/capabilities") return response(200, { enabled: true });
+      if (path.includes("/gallery?") || path.includes("/assets?")) {
+        const items = Array.from({ length: 50 }, (_, i) => {
+          const messageId = id(800 + i), photo = photoFixture(f, { messageId });
+          return { ...photo, messageId, media: { ...photo.media, id: id(900 + i) } };
+        });
+        return response(200, { items, assets: items.map(item => ({ ...item.media, createdAt: now })), hasMore: false });
+      }
+      if (path.endsWith("/thumb")) return held.promise;
+    } });
+    await readyDraftFixture(f);
+    let watch;
+    f.context.IntersectionObserver = class {
+      constructor(callback, options) {
+        this.targets = new Set(); this.callback = callback;
+        if (options.root === f.element("media-dialog")) watch = this;
+      }
+      observe(target) { this.targets.add(target); }
+      unobserve(target) { this.targets.delete(target); }
+      disconnect() { this.targets.clear(); }
+    };
+    await f.click("open-" + kind);
+    const reads = () => f.calls.filter(call => call.path.endsWith("/thumb")).length;
+    assert.equal(reads(), 0); assert.equal(watch.targets.size, 50);
+    const entries = [...watch.targets].map((target, i) => ({ target, isIntersecting: i < 9 }));
+    watch.callback(entries); await flush();
+    assert.equal(reads(), 4);
+    await f.click("close-media");
+    assert.equal(watch.targets.size, 0);
+    watch.callback(entries.map(entry => ({ ...entry, isIntersecting: true })));
+    held.resolve(photoResponse()); await flush();
+    assert.equal(reads(), 4);
+    assert.equal(f.element("media-grid").children.length, 0);
+  }
+});
+
+const rateLimited = (seconds = 11) => ({ ...response(429, { error: "try_again_later" }),
+  headers: { get: name => name === "Retry-After" ? String(seconds) : null } });
+
+test("session or send 429 distinguishes an unsent text from lost confirmation and preserves the exact retry key", async () => {
+  for (const phase of ["before", "send", "after"]) {
+    let armed = false, dispatched = false, message;
+    const f = harness({ intercept(path, options) {
+      if (!armed) return;
+      if (path.endsWith("/messages") && options.method === "POST") {
+        dispatched = true;
+        const { body, clientMessageId } = JSON.parse(options.body);
+        message = { id: id(990), sequence: "2", sender: "me", body, clientMessageId, createdAt: now, deletedAt: null };
+        if (phase === "send") return rateLimited();
+        return response(201, { message });
+      }
+      if (path.endsWith("/session") && (phase === "before" || (phase === "after" && dispatched))) return rateLimited();
+    } });
+    await readyDraftFixture(f); armed = true;
+    await f.send("One synthetic message");
+    const count = phase === "before" ? 0 : 1;
+    assert.equal(posts(f).length, count);
+    const key = f.inspect().states.get(f.inspect().selected).pending.clientMessageId;
+    assert.match(contents(f.element("chat-status")), phase === "after" ? /Confirmation en attente/ : /Non envoyé/);
+    assert.match(contents(f.element("chat-status")), /11 s/);
+    assert.equal(f.element("message-body").value, "One synthetic message");
+    const initial = f.calls.length; armed = false;
+    await f.click("retry-send"); await f.advance(10000);
+    assert.equal(posts(f).length, count);
+    if (phase !== "send") assert.equal(f.calls.length, initial, "no automatic calls during a session cooldown");
+    await f.advance(1000);
+    assert.equal(posts(f).length, count, "no automatic resend at expiry");
+    await f.click("retry-send");
+    assert.equal(posts(f).length, count + 1);
+    assert.equal(JSON.parse(posts(f).at(-1).options.body).clientMessageId, key);
+    assert.equal(f.inspect().states.get(f.inspect().selected).pending, null);
+  }
+});
+
+test("a throttled thumbnail waits, does not suspend text and retries only once while visible", async () => {
+  let reads = 0;
+  const f = harness({ intercept(path) {
+    if (path === "/api/media/client/capabilities") return response(200, { enabled: true });
+    if (path.endsWith("/messages?limit=50")) return response(200, { conversation: f.conversation(), messages: [photoFixture(f)], eventCursor: "1", hasMoreBefore: false });
+    if (path.endsWith("/thumb")) { reads++; return rateLimited(9); }
+  } });
+  await readyDraftFixture(f); await flush(); assert.equal(reads, 1);
+  await f.send("Still available"); assert.equal(posts(f).length, 1);
+  await f.advance(8900); assert.equal(reads, 1);
+  await f.advance(4000); assert.equal(reads, 2);
+  await f.advance(24000); assert.equal(reads, 2);
+});
+
+test("a temporary media capability refusal recovers in the current conversation after Retry-After", async () => {
+  let probes = 0;
+  const f = harness({ intercept(path) {
+    if (path === "/api/media/client/capabilities") return ++probes === 1 ? rateLimited(8) : response(200, { enabled: true });
+  } });
+  await readyDraftFixture(f); assert.equal(f.element("open-gallery").hidden, true);
+  await f.advance(7900); assert.equal(probes, 1);
+  await f.advance(2200); assert.equal(probes, 2); assert.equal(f.element("open-gallery").hidden, false);
+  await f.advance(12000); assert.equal(probes, 2);
+});
+
+test("initial session throttling delays reconnection, with no automatic POST", async () => {
+  let probes = 0;
+  const f = harness({ intercept(path) {
+    if (path.endsWith("/session") && ++probes === 1) return rateLimited(12);
+  } });
+  await flush(); await f.advance(11999); assert.equal(probes, 1); assert.equal(f.inspect().ready, false);
+  await f.advance(1); await readyDraftFixture(f); assert.equal(posts(f).length, 0);
+});
