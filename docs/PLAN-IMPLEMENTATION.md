@@ -4,9 +4,8 @@ Révisé le 23 octobre 2026 après l’[audit final de l’ensemble de l’appli
 
 ## Correctif 1.16.1 — fiabilité de la messagerie
 
-1. Vérifier les cinq jobs natifs sur la proposition puis sur la fusion exacte. Conserver les preuves du code et les omissions éventuelles.
-2. Publier la révision qualifiée et préparer sa mise en service avec le repli 1.16.0. Aucun changement de schéma ni de dépendance.
-3. Vérifier la version réellement démarrée et les deux domaines. Comparer les refus agrégés pendant l’utilisation habituelle. [État courant](REPRISE.md)
+1. Publier le tag et la release `v1.16.1` sur le commit testé `8b4c83e0d5372e75e87a7c449061841e90579e7c`. Préparer sa mise en service et le retour à 1.16.0. Aucun changement de schéma ni de dépendance.
+2. Activer cette révision, vérifier le démarrage et les deux domaines. Comparer les refus agrégés pendant l’utilisation habituelle. [État et contrôles](REPRISE.md)
 
 ## Incident d’accès du 9 novembre et évolution 1.16.0
 
