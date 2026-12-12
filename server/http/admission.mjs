@@ -3,8 +3,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import { sessionToken } from "../auth/http.mjs";
 
-// Pilot limits apply independently in each HTTP process. They are deliberately
-// above the UI's session proofs, polling and four concurrent photo downloads.
+// Limits apply independently in each HTTP process, including session proofs.
 export const REQUEST_ADMISSION_LIMITS = Object.freeze({
   windowMilliseconds: 60_000,
   globalRequests: 2400,
@@ -23,15 +22,39 @@ const MAX_DATE = 253402300799999;
 const BUSY_RETRY_SECONDS = 5;
 
 export class RequestAdmissionError extends Error {
-  constructor(code, retryAfter) {
+  constructor(code, retryAfter, scope = "other") {
     super("The request cannot be admitted at this time.");
     this.name = "RequestAdmissionError";
     this.code = code;
     this.retryAfter = retryAfter;
+    this.scope = scope;
   }
 }
 
-const busy = () => { throw new RequestAdmissionError("REQUEST_BUSY", BUSY_RETRY_SECONDS); };
+const busy = (scope) => { throw new RequestAdmissionError("REQUEST_BUSY", BUSY_RETRY_SECONDS, scope); };
+
+// One bounded summary per active minute. Never keep paths, addresses, cookies
+// or identifiers in the counters. No timer is needed when there are no 429s.
+export function createRefusalCounter(report) {
+  let counts = null;
+  return (path, error, retryAfter) => {
+    const family = path === "/admin/messages" || path === "/messages" ? "page"
+      : path.endsWith("/session") ? "session" : path.startsWith("/api/media/") ? "media"
+      : path.startsWith("/api/chat/") ? "chat" : path.startsWith("/api/profile/") ? "profile" : "other";
+    const scope = ["process", "peer", "session", "newTokens"].includes(error?.scope) ? error.scope : "other";
+    const reason = !error ? "handler" : error.code === "REQUEST_BUSY" ? "busy" : "rate";
+    if (!counts) {
+      counts = {};
+      setTimeout(() => {
+        const summary = counts; counts = null;
+        report({ event: "http_429", seconds: 60, counts: summary });
+      }, 60000).unref();
+    }
+    const row = counts[`${family}.${reason}.${scope}`] ??= { total: 0, maxRetrySeconds: 0 };
+    row.total++;
+    if (Number.isSafeInteger(retryAfter) && retryAfter > 0 && retryAfter <= 3600) row.maxRetrySeconds = Math.max(row.maxRetrySeconds, retryAfter);
+  };
+}
 
 function peerAddress(request) {
   const address = verifiedPeerAddress(request);
@@ -77,8 +100,8 @@ export function createRequestAdmission({ clock = Date.now } = {}) {
     const now = Math.max(lastNow, sampled); lastNow = now;
     const window = Math.floor(now / limits.windowMilliseconds);
     const retryAfter = Math.max(1, Math.ceil(((window + 1) * limits.windowMilliseconds - now) / 1000));
-    if (global.active >= limits.globalConcurrent) busy();
-    if (count(global, window) >= limits.globalRequests) throw new RequestAdmissionError("REQUEST_RATE_LIMIT", retryAfter);
+    if (global.active >= limits.globalConcurrent) busy("process");
+    if (count(global, window) >= limits.globalRequests) throw new RequestAdmissionError("REQUEST_RATE_LIMIT", retryAfter, "process");
 
     const peerId = digest("peer", peerAddress(request));
     const peer = peers.get(peerId);
@@ -91,12 +114,12 @@ export function createRequestAdmission({ clock = Date.now } = {}) {
     }
     const tokenEntries = tokenIds.map((id) => tokens.get(id));
     const newTokens = tokenEntries.filter((entry) => !entry).length;
-    if ((peer?.active ?? 0) >= limits.peerConcurrent || tokenEntries.some((entry) => (entry?.active ?? 0) >= limits.tokenConcurrent)) busy();
+    if ((peer?.active ?? 0) >= limits.peerConcurrent) busy("peer");
+    if (tokenEntries.some((entry) => (entry?.active ?? 0) >= limits.tokenConcurrent)) busy("session");
     const allocated = peer?.window === window ? peer.newTokens : 0;
-    if (count(peer, window) >= limits.peerRequests || tokenEntries.some((entry) => count(entry, window) >= limits.tokenRequests)
-      || allocated + newTokens > limits.peerNewTokens) {
-      throw new RequestAdmissionError("REQUEST_RATE_LIMIT", retryAfter);
-    }
+    if (count(peer, window) >= limits.peerRequests) throw new RequestAdmissionError("REQUEST_RATE_LIMIT", retryAfter, "peer");
+    if (tokenEntries.some((entry) => count(entry, window) >= limits.tokenRequests)) throw new RequestAdmissionError("REQUEST_RATE_LIMIT", retryAfter, "session");
+    if (allocated + newTokens > limits.peerNewTokens) throw new RequestAdmissionError("REQUEST_RATE_LIMIT", retryAfter, "newTokens");
     // Capacity failures and actor refusals consume no other actor's budget.
     makeRoom(peers, limits.peerCapacity, peer ? 0 : 1, window);
     makeRoom(tokens, limits.tokenCapacity, newTokens, window, new Set(tokenIds));

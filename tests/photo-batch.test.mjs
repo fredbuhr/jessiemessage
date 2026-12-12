@@ -161,3 +161,16 @@ test("an upload failure after the first chunk stops later originals and reuses i
   assert.equal(f.calls.prepared.filter(name=>name==="synthetic-10").length,1);
   assert.equal(f.calls.prepared.length,25);assert.equal(f.calls.uploaded.length,25);
 });
+
+test("partial photo batches keep only a bounded retry delay on the refused item", async () => {
+  for (const delay of [42, -1, 0, "20", 3601]) {
+    const f = fixture(2);
+    f.hooks.send = async ([first, second]) => ({ results: [
+      { clientMessageId: first.clientMessageId, status: 429, error: "try_again_later", retryAfter: delay },
+      { clientMessageId: second.clientMessageId, status: 424, error: "photo_batch_waiting" },
+    ] });
+    assert.equal(await runPhotoBatch(f.batch, f.hooks), false);
+    assert.equal(f.batch.items[0].error.retryAfter, delay === 42 ? 42 : undefined);
+    assert.equal(f.batch.items[1].error, null);
+  }
+});

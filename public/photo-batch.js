@@ -25,6 +25,7 @@ export function removePhoto(batch, clientMessageId) {
 function failure(item, error, uncertain = false) {
   item.status = uncertain ? "uncertain" : "failed";
   item.error = { status: Number.isInteger(error?.status) ? error.status : 0, code: typeof error?.code === "string" ? error.code : "media_unavailable" };
+  if (item.error.status === 429 && Number.isSafeInteger(error.retryAfter) && error.retryAfter > 0 && error.retryAfter <= 3600) item.error.retryAfter = error.retryAfter;
 }
 export async function runPhotoBatch(batch, { prepare, upload, send, current = () => true, changed = () => {} }) {
   if (!batch || batch.busy || !batch.items.length || batch.items.length > MAX_PHOTO_BATCH) return false;
@@ -80,7 +81,7 @@ export async function runPhotoBatch(batch, { prepare, upload, send, current = ()
             if (row.message && id(row.message.id) && row.message.clientMessageId === item.clientMessageId && typeof row.duplicate === "boolean") {
               item.status = "sent"; item.message = row.message; if (item === batch.items[0]) batch.captionDelivered = true; item.file = null; item.prepared = null;
             } else if (row.status === 424 && row.error === "photo_batch_waiting") { item.status = "waiting"; item.error = null; }
-            else failure(item, { status: row.status, code: row.error }, !Number.isInteger(row.status) || row.status >= 500);
+            else failure(item, { status: row.status, code: row.error, retryAfter: row.retryAfter }, !Number.isInteger(row.status) || row.status >= 500);
           }
         } catch (error) {
           for (const item of pending) if (item.status !== "sent") failure(item, error, true);

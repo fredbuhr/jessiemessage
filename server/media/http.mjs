@@ -378,7 +378,8 @@ export function createMediaHandler(service, { origin }) {
             results.push({ clientMessageId: input.clientMessageId, message: safeMessage(result.message, { role: route.role, conversationId: route.conversationId }), duplicate: result.duplicate });
           } catch (error) {
             const mapped = mappedError(error); blocked = true;
-            results.push({ clientMessageId: input.clientMessageId, error: mapped.code, status: mapped.status });
+            results.push({ clientMessageId: input.clientMessageId, error: mapped.code, status: mapped.status,
+              ...(mapped.status === 429 ? { retryAfter: mapped.retry } : {}) });
           }
         }
         reply(response, method, 200, { results });

@@ -147,7 +147,8 @@ jobs:
 
   database:
     name: MariaDB ${{ matrix.mariadb }}
-    runs-on: ubuntu-latest
+    # Keep the qualified 10.11 native dump/import client for both server versions.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false

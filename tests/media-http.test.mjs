@@ -719,3 +719,16 @@ test("admin media library page and assets require the administrator session and 
   assert.equal(post.status, 405);
   assert.equal(calls.filter(call => call[0] !== "actor").length, before, "opening the library never lists, uploads, sends or deletes by itself");
 });
+
+test("a throttled photo retains its retry delay inside a partial HTTP 200 batch", async t => {
+  const { base } = await fixture(t, { send: async () => { throw Object.assign(new Error(), { code: "CHAT_RATE_LIMIT", retryAfter: 34 }); } });
+  const messages = ["1", "2"].map(n => ({ ...imageInput, clientMessageId: n.repeat(32) }));
+  const result = await fetch(`${base}${conversationPath("client")}/messages/batch`, {
+    method: "POST", headers: mutation("client"), body: JSON.stringify({ messages }),
+  });
+  assert.equal(result.status, 200);
+  assert.deepEqual((await result.json()).results, [
+    { clientMessageId: messages[0].clientMessageId, status: 429, error: "try_again_later", retryAfter: 34 },
+    { clientMessageId: messages[1].clientMessageId, status: 424, error: "photo_batch_waiting" },
+  ]);
+});

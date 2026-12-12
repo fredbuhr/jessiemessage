@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { createRequestAdmission, RequestAdmissionError, REQUEST_ADMISSION_LIMITS as limits } from "../server/http/admission.mjs";
+import { createRequestAdmission, createRefusalCounter, RequestAdmissionError, REQUEST_ADMISSION_LIMITS as limits } from "../server/http/admission.mjs";
 
 const token = (value) => { const bytes = Buffer.alloc(32); bytes.writeUInt32BE(value); return bytes.toString("base64url"); };
 const peer = (value) => `192.0.${Math.floor(value / 256)}.${value % 256}`;
@@ -242,4 +242,22 @@ test("a fresh process guard resets its private counters while the original guard
   assert.throws(() => first.admission.enter(request(peer(1), cookie(1)), new Response()), (error) => {
     assert.doesNotMatch(String(error), /192\.0\.|__Host|AAAAAAAA/); return true;
   });
+});
+
+test("refusal summaries have fixed labels and never retain user-controlled paths, identifiers or error text", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const reports = [], count = createRefusalCounter(value => reports.push(value));
+  const secret = "private-example";
+  const error = new RequestAdmissionError("REQUEST_RATE_LIMIT", 15, "session");
+  for (let i = 0; i < 50; i++) count("/api/chat/" + secret + i, error, i + 1);
+  count("/api/media/" + secret, null, 30);
+  count("/" + secret, { code: "REQUEST_BUSY", scope: secret, message: secret }, 5);
+  t.mock.timers.tick(59999); assert.equal(reports.length, 0);
+  t.mock.timers.tick(1);
+  assert.deepEqual(reports, [{ event: "http_429", seconds: 60, counts: {
+    "chat.rate.session": { total: 50, maxRetrySeconds: 50 },
+    "media.handler.other": { total: 1, maxRetrySeconds: 30 },
+    "other.busy.other": { total: 1, maxRetrySeconds: 5 },
+  } }]);
+  t.mock.timers.tick(120000); assert.equal(reports.length, 1);
 });

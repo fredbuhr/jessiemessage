@@ -162,3 +162,31 @@ test("SIGTERM can finish a process with an unresponsive producer at its shutdown
   const [code, signal] = await exited;
   assert.equal(code, 1, errors); assert.equal(signal, null); assert.match(output, /stopped/);
 });
+
+test("limited chat navigations get a private-data-free retry page while API, non-HTML and unsafe methods keep JSON", async t => {
+  const server = createAppServer({
+    chatHandler: async () => { throw new Error("unreachable"); },
+    admission: { enter() { throw Object.assign(new Error("not public"), { code: "REQUEST_BUSY", retryAfter: 5 }); } },
+  });
+  t.after(() => close(server)); const base = await listen(server);
+  const headers = { Accept: "text/html,application/xhtml+xml,*/*;q=0.8" };
+  for (const path of ["/admin/messages", "/messages"]) {
+    const page = await fetch(base + path + "?unsafe=private-query", { headers });
+    assert.equal(page.status, 429);
+    assert.match(page.headers.get("content-type"), /^text\/html/);
+    assert.equal(page.headers.get("retry-after"), "5");
+    assert.equal(page.headers.get("cache-control"), "no-store");
+    assert.equal(page.headers.get("set-cookie"), null);
+    assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+    const html = await page.text();
+    assert.match(html, /5 s/); assert.ok(html.includes(`href="${path}"`));
+    assert.doesNotMatch(html, /private-query|not public|try_again_later|<script|http-equiv/i);
+    const head = await fetch(base + path, { method: "HEAD", headers });
+    assert.equal(head.status, 429); assert.match(head.headers.get("content-type"), /^text\/html/);
+    assert.equal(await head.text(), "");
+  }
+  for (const [path, method] of [["/api/chat/client/conversation", "GET"], ["/messages", "POST"]]) {
+    const result = await fetch(base + path, { method, headers });
+    assert.equal(result.status, 429); assert.deepEqual(await result.json(), { error: "try_again_later" });
+  }
+});
