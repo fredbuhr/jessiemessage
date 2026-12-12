@@ -2,6 +2,12 @@
 
 Révisé le 23 octobre 2026 après l’[audit final de l’ensemble de l’application](AUDIT-FINAL-20261022.md), en conservant la décision de simplifier son périmètre. Le précédent décompte de huit résultats concernait seulement la vidéo et sa qualification ; il ne mesurait pas toutes les fonctions encore absentes. Il est remplacé par le présent plan. Le [bilan initial](BILAN-GLOBAL-20261022.md) conserve l’état de sa livraison180 ; les correctifs182 et les contrôles restants sont décrits ci-dessous. [REPRISE](REPRISE.md) reste l’unique référence de production et des commandes opérateur.
 
+## Correctif 1.16.1 — fiabilité de la messagerie
+
+1. Vérifier les cinq jobs natifs sur la proposition puis sur la fusion exacte. Conserver les preuves du code et les omissions éventuelles.
+2. Publier la révision qualifiée et préparer sa mise en service avec le repli 1.16.0. Aucun changement de schéma ni de dépendance.
+3. Vérifier la version réellement démarrée et les deux domaines. Comparer les refus agrégés pendant l’utilisation habituelle. [État courant](REPRISE.md)
+
 ## Incident d’accès du 9 novembre et évolution 1.16.0
 
 Incident et livraison clos. La 1.16.0 est active sur les deux domaines et son démarrage est enregistré dans le checkpoint privé. [État et preuves](REPRISE.md#incident-daccès-du-9-novembre-2026)

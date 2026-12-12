@@ -1,5 +1,15 @@
 # Reprendre JessieMessage
 
+## Correctif 1.16.1 en qualification — 12 décembre 2026
+
+**Dernière production confirmée** · 1.16.0, démarrage du 9 novembre documenté ci-dessous. Aucune modification du service ni de la base pendant les essais. La version affichée par le serveur reste à contrôler avant livraison.
+
+**Code à qualifier** · Branche `fix/1161-chat-reliability`, [révision applicative 4b2a15be](https://github.com/fredbuhr/jessiemessage/commit/4b2a15beacfa54fdca465e44ade8696696f435d6), arbre `9d67ff66489928989d26bcb2cf03617eee58348b`. La saisie actualise le brouillon local. La galerie et la bibliothèque du fil chargent les vignettes proches de l’écran. Un refus de confirmation conserve la clé de reprise. Les pages de messagerie expliquent l’attente en cas de 429. Les contrôles de session, les plafonds, le schéma et les dépendances sont conservés.
+
+**Contrôle local** · 648 tests ciblés réussis sous Node 24.24.0, Sharp 0.35.6 et dépendance OTPAuth isolée, sans qualifier la double authentification. Simulation HTTP avec données fictives et écran simulé, 150 frappes puis galerie de 50 photos, envoi et rechargement. Avant correction, 308 requêtes dont 8 refus. Après correction, 163 sans refus en chargeant tout, 40 sans refus pour neuf miniatures proches de l’écran. La CI native reste la référence pour Chrome, HTTPS, MariaDB et les dépendances verrouillées.
+
+**Contrôle du prochain déploiement** · Comparer à activité similaire les résumés `http_429` du journal du processus. Chaque fenêtre de 60 s avec refus agrège la famille, le motif et la portée, sans contenu, identifiant ni adresse. Une réponse partielle HTTP 200 d’un lot se lit séparément dans l’interface. Ces mesures ne permettent pas d’attribuer rétroactivement les incidents passés. [Étapes restantes](PLAN-IMPLEMENTATION.md)
+
 ## Incident d’accès du 9 novembre 2026
 
 Infomaniak affiche la fin de son opération de sécurité à **13 h 44**. Les captures utilisateur montrent la maintenance à **14 h 32**, puis un refus de connexion du proxy vers son amont à **14 h 36**. À **15 h 06**, le Manager montre **Node.js Arrêté** et le terminal rapporte deux refus sur le port 3000. À **15 h 20**, l’accueil principal et les sondes sur les deux domaines aboutissent toujours à HTTP 200 avec le HTML de maintenance. Les heures sont en Europe/Paris. [État publié par Infomaniak](https://infomaniakstatus.com/fr/ZJxGdLXAqB/)
