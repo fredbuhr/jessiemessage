@@ -606,7 +606,7 @@ async function refreshAndContinue() {
   if (!result.changed) return true;
   await start({ session: result.session }); return false;
 }
-async function confirmOwner(ticket, owner, account = false) {
+async function confirmOwner(ticket, owner, account = false, groupImages = false) {
   if (!fresh(ticket, account) || !sameOwner(owner, sessionOwner) || !visible() || loggingOut) throw staleResponse();
   if (sessionRetryAt > Date.now()) throw Object.assign(new Error("session_proof_unavailable"), { status: 429, retryAfter: remaining(sessionRetryAt) });
   // A response can belong to a new cookie even if this tab's own epoch did not
@@ -616,8 +616,14 @@ async function confirmOwner(ticket, owner, account = false) {
   let check = ownerCheck;
   if (!check || check.dispatched || !fresh(check.ticket, true) || !sameOwner(check.owner, owner)) {
     check = { ticket: snapshot(), owner, dispatched: false, promise: null };
-    check.promise = Promise.resolve().then(() => { check.dispatched = true; return refreshSession(); })
-      .finally(() => { if (ownerCheck === check) ownerCheck = null; });
+    // Give concurrent thumbnails one short window to join BEFORE dispatch.
+    // No earlier proof, or in-flight GET, can authorize later bytes.
+    const startCheck = groupImages ? new Promise(resolve => setTimeout(resolve, 12)) : Promise.resolve();
+    check.promise = startCheck.then(() => {
+      if (!fresh(check.ticket, true) || !sameOwner(check.owner, sessionOwner)) throw staleResponse();
+      check.dispatched = true;
+      return refreshSession();
+    }).finally(() => { if (ownerCheck === check) ownerCheck = null; });
     ownerCheck = check;
   }
   let result;
@@ -823,7 +829,8 @@ async function imageUrl(path, state, current = null) {
       checkDelay();
       const response = await fetch(path, { credentials: "same-origin", cache: "no-store", signal: controller.signal });
       if (controller.signal.aborted || !fresh(ticket) || version !== mediaVersion || !sameOwner(owner, sessionOwner) || !visible() || loggingOut) throw staleResponse();
-      await confirmOwner(ticket, owner);
+      if (record.current && !record.current()) throw staleResponse();
+      await confirmOwner(ticket, owner, false, thumbnail && panel !== null && imageActive > 1);
       if (controller.signal.aborted || !fresh(ticket) || version !== mediaVersion || !sameOwner(owner, sessionOwner) || !visible() || loggingOut) throw staleResponse();
       if (!response.ok) {
         if (response.status === 401 || (role === "client" && response.status === 403)) signOut();
@@ -832,7 +839,8 @@ async function imageUrl(path, state, current = null) {
       }
       if (response.headers.get("Content-Type")?.split(";")[0] !== "image/jpeg") throw new Error("invalid_image_response");
       const blob = await response.blob();
-      await confirmOwner(ticket, owner);
+      if (record.current && !record.current()) throw staleResponse();
+      await confirmOwner(ticket, owner, false, thumbnail && panel !== null && imageActive > 1);
       if (blob.size > 10485760 || controller.signal.aborted || !fresh(ticket) || version !== mediaVersion || !visible()) throw Object.assign(new Error("stale_image"), { stale: true });
       const url = URL.createObjectURL(blob);
       if (!imageUrls.put(path, url, blob.size)) throw new Error("image_too_large");

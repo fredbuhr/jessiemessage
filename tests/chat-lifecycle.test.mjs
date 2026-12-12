@@ -1588,7 +1588,10 @@ test("changed cookie ownership and a rejected conversation cannot expose the pre
         assert.equal(next.element("message-body").value, ""); return response(403, { error: "request_rejected" });
       }
     } });
-    for (let attempt = 0; attempt < 100 && !next.inspect().ready && !next.redirects.length; attempt += 1) await flush();
+    // Session-bound storage uses WebCrypto outside the event loop. Wait for
+    // the actual bootstrap, including the rejected conversation path.
+    await next.inspect().bootstrapTask?.promise;
+    assert.ok(next.inspect().ready || next.redirects.length);
     assert.equal(next.element("message-body").value, ""); assert.equal(posts(next).length, 0);
     assert.equal([...store.values.values()].join("").includes("Synthetic private old draft"), false);
   }
@@ -2996,4 +2999,53 @@ test("initial session throttling delays reconnection, with no automatic POST", a
   } });
   await flush(); await f.advance(11999); assert.equal(probes, 1); assert.equal(f.inspect().ready, false);
   await f.advance(1); await readyDraftFixture(f); assert.equal(posts(f).length, 0);
+});
+
+test("nearby gallery responses share only a proof that has not left the browser yet", async () => {
+  const reads = Array.from({ length: 4 }, pause);
+  let index = 0;
+  const f = harness({ intercept(path) {
+    if (path === "/api/media/client/capabilities") return response(200, { enabled: true });
+    if (path.includes("/gallery?")) return response(200, { hasMore: false, items: reads.map((_, i) => {
+      const messageId = id(900 + i);
+      return { ...photoFixture(f, { messageId }), messageId };
+    }) });
+    if (path.endsWith("/thumb")) return reads[index++].promise;
+  } });
+  await readyDraftFixture(f); await f.click("open-gallery");
+  assert.equal(index, 4);
+  const proofs = () => f.calls.filter(call => call.path.endsWith("/session")).length;
+  const before = proofs();
+  for (const read of reads) {
+    read.resolve(photoResponse()); await flush(); await f.advance(2);
+  }
+  assert.equal(proofs(), before);
+  assert.equal(f.element("media-grid").querySelectorAll("img").length, 0);
+  await f.advance(25);
+  assert.equal(proofs() - before, 2, "one fresh check for headers and a newer one for bytes");
+  assert.equal(f.element("media-grid").querySelectorAll("img").length, 4);
+});
+
+test("an event reconciles a committed POST after a session 429 without resending the text", async () => {
+  let stored, wait = true;
+  const f = harness({ intercept(path, options) {
+    if (path.endsWith("/messages") && options.method === "POST") {
+      const { body, clientMessageId } = JSON.parse(options.body);
+      stored = { id: id(990), sequence: "2", sender: "me", body, clientMessageId, createdAt: now, deletedAt: null };
+      return response(201, { message: stored });
+    }
+    if (stored && path.endsWith("/session") && wait) return rateLimited(5);
+    if (stored && path.includes("/events?")) return response(200, {
+      conversation: { ...f.conversation(), latestSequence: "2", latestEventSequence: "2" },
+      events: [{ sequence: "2", kind: "message", message: stored }], nextCursor: "2", hasMore: false,
+    });
+  } });
+  await readyDraftFixture(f); await f.send("Recorded once");
+  assert.match(contents(f.element("chat-status")), /Confirmation en attente/);
+  wait = false; await f.advance(5000);
+  assert.equal(posts(f).length, 1);
+  assert.equal(f.inspect().states.get(f.inspect().selected).pending, null);
+  assert.equal(f.element("message-body").value, "");
+  assert.equal(f.element("pending-controls").hidden, true);
+  assert.equal(contents(f.element("messages")).match(/Recorded once/g)?.length, 1);
 });
