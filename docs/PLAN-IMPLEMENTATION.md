@@ -2,10 +2,11 @@
 
 Révisé le 23 octobre 2026 après l’[audit final de l’ensemble de l’application](AUDIT-FINAL-20261022.md), en conservant la décision de simplifier son périmètre. Le précédent décompte de huit résultats concernait seulement la vidéo et sa qualification ; il ne mesurait pas toutes les fonctions encore absentes. Il est remplacé par le présent plan. Le [bilan initial](BILAN-GLOBAL-20261022.md) conserve l’état de sa livraison180 ; les correctifs182 et les contrôles restants sont décrits ci-dessous. [REPRISE](REPRISE.md) reste l’unique référence de production et des commandes opérateur.
 
-## Correctif 1.16.1 — fiabilité de la messagerie
+## Correctif 1.16.1 — mise en service
 
-1. Publier le tag et la release `v1.16.1` sur le commit testé `8b4c83e0d5372e75e87a7c449061841e90579e7c`. Préparer sa mise en service et le retour à 1.16.0. Aucun changement de schéma ni de dépendance.
-2. Activer cette révision, vérifier le démarrage et les deux domaines. Comparer les refus agrégés pendant l’utilisation habituelle. [État et contrôles](REPRISE.md)
+1. Préparer la [version publiée](https://github.com/fredbuhr/jessiemessage/releases/tag/v1.16.1) sur le service Node.js 239143 avec le bloc unique de [REPRISE](REPRISE.md). Attendre le reçu de préparation et de contrôle local pour `d8ae2142ac750f9bf830e23f409587140fce1614`. En cas de réponse manquante, inspecter l’état avant toute autre action.
+2. Vérifier les lanceurs, conserver les réglages 1.16.0 pour le repli puis activer le commit publié. Confirmer le démarrage, la version, le commit, Node, les deux domaines et leur disponibilité. Pendant l’utilisation habituelle, vérifier les envois, les photos, le rechargement et les refus agrégés.
+3. Une fois le démarrage réel confirmé, qualifier et enregistrer les seules métadonnées de la livraison sans nouveau redémarrage. Vérifier le reçu et actualiser les preuves.
 
 ## Incident d’accès du 9 novembre et évolution 1.16.0
 

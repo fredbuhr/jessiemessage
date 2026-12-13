@@ -1,22 +1,61 @@
 # Reprendre JessieMessage
 
-## Correctif 1.16.1 fusionné et testé — 12 décembre 2026
+## Correctif 1.16.1 publié — 13 décembre 2026
 
-**Dernière production confirmée** · 1.16.0, démarrage du 9 novembre documenté ci-dessous. Aucune modification du service ni de la base pendant les essais. La version affichée par le serveur reste à contrôler avant livraison.
+**Dernière production confirmée** · 1.16.0, démarrage du 9 novembre, commit `d2b57fb88d58aacf64dd51c5d1952c65f5c327ae`. Le service Node.js **239143** nommé `recette.jessiemessage.com` dessert aussi `jessiemessage.com`. Les deux domaines partagent la base. Aucun changement de service ou de données hébergées lors de la qualification de la 1.16.1. La préparation, l’activation et le contrôle sur l’hébergement restent à faire.
 
-**Code fusionné** · [PR 151](https://github.com/fredbuhr/jessiemessage/pull/151), branche `fix/1161-chat-reliability`, révision `3d15ddc0ca2cf950cf749973489ae977be88a475`. Fusion le 12 décembre à 17 h 25 (Paris) sur [`8b4c83e0d5372e75e87a7c449061841e90579e7c`](https://github.com/fredbuhr/jessiemessage/commit/8b4c83e0d5372e75e87a7c449061841e90579e7c), arbre `2379e4da70c5ea63f0c3f9495d76062e831c0573`.
+**Version publiée** · [v1.16.1](https://github.com/fredbuhr/jessiemessage/releases/tag/v1.16.1), publication GitHub 479984499 à 02 h 12 min 51 s (Paris), vérifiée comme dernière version. Le tag et la publication ciblent [d8ae2142ac750f9bf830e23f409587140fce1614](https://github.com/fredbuhr/jessiemessage/commit/d8ae2142ac750f9bf830e23f409587140fce1614), arbre `61486a65712ce84248a86837c54602d1bc03d8d5`. Le tag et la publication 1.16.0 sont conservés. Une mise à jour des preuves sur main ne change pas la révision à installer.
 
-**Modifications** · La saisie actualise le brouillon local. La galerie et la bibliothèque du fil chargent les vignettes proches de l’écran. Un refus de confirmation conserve la clé de reprise. Les pages de messagerie expliquent l’attente en cas de 429. Les contrôles de session, les plafonds, le schéma et les dépendances sont conservés.
+**Qualification** · [PR 152](https://github.com/fredbuhr/jessiemessage/pull/152), branche `fix/1161-audit`, révision `ce9d9464d2ef430579bbea24714a722ddace8859`, fusion le 13 décembre à 02 h 05 (Paris). [Avant fusion](https://github.com/fredbuhr/jessiemessage/actions/runs/49048614168) et [après fusion](https://github.com/fredbuhr/jessiemessage/actions/runs/49049184179), cinq contrôles sur cinq réussis à la première tentative sur le même arbre. Pour chacune des deux exécutions, 4 521 réussites sur 4 573 tests généraux avec 52 omissions identiques à la première qualification du correctif. Chrome 329/329, Chrome HTTPS avec MariaDB 14/14, MariaDB 10.11 et 11.4 chacune 620/620. Les suites se recoupent. [Détail PR 152](verification-proofs/jm1161/pr152-native.json) · [Détail fusion](verification-proofs/jm1161/main152-native.json)
 
-**Contrôle local** · 650 tests ciblés réussis sous Node 24.24.0, Sharp 0.35.6 et dépendance OTPAuth isolée, sans qualifier la double authentification. Simulation HTTP avec données fictives et écran simulé, 150 frappes puis galerie de 50 photos, envoi et rechargement. Avant correction, 308 requêtes dont 8 refus. Avec le chargement à la demande et le regroupement des contrôles avant leur départ, 89 sans refus en chargeant tout, 28 sans refus pour neuf miniatures proches de l’écran. Six essais de défilement sur deux pages de 50 ont ramené les 100 miniatures, puis un seul message et une page HTML 200. Ces nombres dépendent du rythme et de la latence.
+**Publication et préparation** · [Exécution 49049812264](https://github.com/fredbuhr/jessiemessage/actions/runs/49049812264) terminée à 02 h 12 min 57 s (Paris). Les deux contrôles ont réussi avec Node v24.22.1, dont 24 tests de publication et 12 de préparation sur dépôts fictifs. Branche séparée `ops/publish-v1.16.1`, révision [42f0d7e5a2faf053e73a913567761e551c7a0bd8](https://github.com/fredbuhr/jessiemessage/commit/42f0d7e5a2faf053e73a913567761e551c7a0bd8), arbre `61345b20271bbacccf4eb36b73f8b62c38e9c4cd`. Les cinq fichiers relus sont identiques aux sources testées. [Reçu et vérifications](verification-proofs/jm1161/publication-native.json)
 
-**Première qualification** · Le [run 48995944115](https://github.com/fredbuhr/jessiemessage/actions/runs/48995944115) a validé le contrôle général et les deux jobs Chrome. Les deux jobs MariaDB ont échoué sur des opérations de capture et d’import dans les bases jetables. Le runner avait basculé d’Ubuntu 24.04 à 26.04, du client natif 10.11.14 au 11.8.6. Les deux serveurs restent testés, avec le runner 24.04 explicitement sélectionné. Aucun contrôle retiré. Les deux versions ont ensuite passé tous les tests de la matrice.
+### Prochaine action chez Infomaniak
 
-**Vérifications sur GitHub** · Les contrôles se sont terminés à 17 h 24 [avant fusion](https://github.com/fredbuhr/jessiemessage/actions/runs/48996577185) puis à 17 h 33 [après fusion](https://github.com/fredbuhr/jessiemessage/actions/runs/48997413139) (Paris). Cinq contrôles sur cinq réussis dans les deux cas, sur le même arbre avec Node v24.22.1. Pour chaque exécution, 4 506 tests généraux réussis sur 4 558 et 52 omissions identiques à la qualification générale de la PR 149. Chrome 328/328, Chrome avec HTTPS et MariaDB 14/14, MariaDB 10.11 et 11.4 chacune 620/620. Les suites se recoupent. [Détail PR](verification-proofs/jm1161/pr-native.json) · [Détail fusion](verification-proofs/jm1161/main-native.json)
+Dans le [terminal SSH Node.js](https://manager.infomaniak.com/v3/hosting/1446368/hosting/812119/ssh-terminal/Node.js/terminal) du service 239143, exécuter le bloc suivant **une seule fois**. Il vérifie le script de 29 576 octets, la version de départ, la configuration, les attestations de stockage et les dépendances. Il prépare un répertoire et des lanceurs distincts puis exécute le contrôle local des fermetures. Aucun changement du Manager, aucune migration, aucun démarrage. Le reçu de préparation sur disque précède le contrôle. Seule la sortie finale atteste le résultat du contrôle.
 
-**Prochaine action** · Préparer la publication de `v1.16.1` sur le commit testé `8b4c83e0d5372e75e87a7c449061841e90579e7c`. Aucun tag ni aucune release 1.16.1 publiés à cette étape. Aucune activation chez Infomaniak.
+```bash
+env -i PATH=/usr/bin:/bin python3 -IB - <<'JM1161'
+import hashlib, urllib.request
+url = "https://raw.githubusercontent.com/fredbuhr/jessiemessage/42f0d7e5a2faf053e73a913567761e551c7a0bd8/ops/prepare-release1161.py"
+with urllib.request.urlopen(url, timeout=30) as r:
+    if r.status != 200 or r.url != url:
+        raise SystemExit("STOP_URL")
+    code = r.read(29577)
+if len(code) != 29576 or hashlib.sha256(code).hexdigest() != "77c29467fe1782a15125c18c8852b9b43662f0c960b55a4322b08d57ad902afe":
+    raise SystemExit("STOP_EMPREINTE")
+module = {"__name__": "jm1161"}
+exec(compile(code, "<jm1161>", "exec"), module)
+module["prepare_and_check"]()
+JM1161
+```
 
-**Contrôle du prochain déploiement** · Comparer à activité similaire les résumés `http_429` du journal du processus. Chaque fenêtre de 60 s avec refus agrège la famille, le motif et la portée, sans contenu, identifiant ni adresse. Une réponse partielle HTTP 200 d’un lot se lit séparément dans l’interface. Ces mesures ne permettent pas d’attribuer rétroactivement les incidents passés. [Étapes restantes](PLAN-IMPLEMENTATION.md)
+Attendre la ligne `PREPARATION_1161_CHECK_OK` avec la source et l’arbre publiés, deux attestations, aucune fermeture en attente, aucun démarrage ni effacement. En cas de `STOP_1161`, d’erreur ou d’interruption, conserver le résultat et inspecter l’état durable avant toute reprise. Ne pas rejouer le bloc ni activer sans preuve. Ne jamais transmettre de fichier privé ou de secret.
+
+Après réception, contrôler les empreintes des lanceurs et la configuration active. Conserver les [commandes 1.16.0](#accès-et-commandes-de-lapplication-active) pour le repli. Activer ensuite la révision publiée, vérifier le démarrage effectif et les deux domaines puis enregistrer les métadonnées après qualification de cette opération. [Étapes restantes](PLAN-IMPLEMENTATION.md)
+
+### Résultats sur données fictives
+
+L’incident combiné a été reproduit sur 1.16.0. Dans une fenêtre de 60 secondes, 150 frappes, une galerie de 50 photos, un envoi et un rechargement ont provoqué 308 requêtes dont 8 refus, quatre miniatures manquantes, aucun envoi et une page JSON 429. En rejouant ce parcours sur le code corrigé, la saisie seule ne provoque aucune requête. Le total est de 89 requêtes avec les 50 miniatures ou de 28 pour les neuf proches de l’écran. Dans les deux cas, aucun refus, un message enregistré et une page HTML 200. Trois essais de défilement sur deux pages ont chacun chargé les 100 miniatures avec un seul envoi réussi. Ces valeurs dépendent du rythme et de la latence.
+
+La [PR 151](https://github.com/fredbuhr/jessiemessage/pull/151) a introduit les premiers correctifs de saisie, de galerie, de confirmation et de refus de navigation. [Première qualification](verification-proofs/jm1161/pr-native.json) · [Première fusion](verification-proofs/jm1161/main-native.json). La [PR 152](https://github.com/fredbuhr/jessiemessage/pull/152) complète ce travail sur les 13 cas de l’audit du 12 décembre.
+
+| N° | Cas traité | Résultat et limites |
+| --- | --- | --- |
+| 01–02 | Brouillon, reprise et historique | Lors des huit essais de première lecture en 429 ou 503, le brouillon ou la clé est conservé dans le même onglet. La première page du fil est redemandée même avec un curseur. Après une reprise de lecture automatique, un bouton permet une nouvelle tentative. Aucun envoi automatique. |
+| 03 | Liste « À répondre » | Réessayer une réponse conserve le message visé, la version et la clé après rechargement. Une demande plus récente reste à traiter. |
+| 04 | Photo lente | Avec 16 s simulées pour la photo et la vérification de session, une nouvelle lecture aboutit au lieu de laisser le chargement bloqué. |
+| 05 | Mes médias | Sur cinq pages de 20, les contrôles de session sont regroupés avant leur départ. Le total sans plafond passe de 322 à 222 requêtes. Avec le plafond, 100 miniatures chargées sur 100 contre 92 avant. Un échec de liste conserve la page précédente. |
+| 06–07 | Recherche et rappels | La recherche conserve la dernière saisie malgré une actualisation concurrente. Le 28 mars 2027 à 02 h 30 en heure de Paris est refusé avec les dates voisines valides en témoins. |
+| 08 | Invitation | Après un refus temporaire, la vérification peut reprendre dans la même page avec le code conservé en mémoire. |
+| 09–10 | Notifications | Si l’onglet ciblé se ferme, une fenêtre peut s’ouvrir. Le bouton de reprise conserve la destination validée pour les deux rôles. Le test Chrome exécute le script, contrairement à la lecture du lien HTML seul. |
+| 11 | Navigation | Les deux messageries et les sept autres écrans admin testés renvoient en cas de 429 une page HTML avec délai et bouton. L’API garde son format JSON. |
+| 12 | Vidéo | En cas de succès du transfert puis de perte de confirmation, la reprise vérifie le média déjà reçu dans le même onglet avant de le réutiliser. Un transfert et un message dans cet essai. |
+| 13 | Vidéo et diffusion | Une nouvelle tentative immédiate est bloquée pendant l’attente indiquée par le serveur, 45 secondes dans l’essai. |
+
+Au repos dans un fil client visible, la première minute simulée passe de 40 à 30 requêtes. Après 30 s sans activité, les lectures périodiques du fil passent de 3 à 6 s. Une interaction rétablit la cadence active. Les plafonds, les contrôles de session, Node v24.22.1, les neuf dépendances et les 38 migrations restent inchangés.
+
+Ces essais ne prouvent ni la cause de chaque incident passé ni le comportement des appareils réels. Après activation, comparer à activité similaire les résumés agrégés `http_429` du journal du processus. Chaque fenêtre de 60 s avec refus regroupe famille, motif et portée. Distinguer les réponses partielles de lot en HTTP 200. Ne collecter aucun contenu privé. La cadence réelle du suivi externe dépend du planificateur.
 
 ## Incident d’accès du 9 novembre 2026
 

@@ -1,0 +1,131 @@
+{
+  "format": "jessiemessage-publication-and-operator-qualification",
+  "repository": "fredbuhr/jessiemessage",
+  "source": "d8ae2142ac750f9bf830e23f409587140fce1614",
+  "tree": "61486a65712ce84248a86837c54602d1bc03d8d5",
+  "tag": "v1.16.1",
+  "release": 479984499,
+  "published": "2026-12-13T01:12:51Z",
+  "url": "https://github.com/fredbuhr/jessiemessage/releases/tag/v1.16.1",
+  "operator": {
+    "source": "42f0d7e5a2faf053e73a913567761e551c7a0bd8",
+    "tree": "61345b20271bbacccf4eb36b73f8b62c38e9c4cd",
+    "parent": "d8ae2142ac750f9bf830e23f409587140fce1614",
+    "branch": "ops/publish-v1.16.1",
+    "workflow": ".github/workflows/publish-qualified1161.yml",
+    "run": 49049812264,
+    "url": "https://github.com/fredbuhr/jessiemessage/actions/runs/49049812264",
+    "event": "push",
+    "attempt": 1,
+    "conclusion": "success",
+    "startedAt": "2026-12-13T01:12:14Z",
+    "updatedAt": "2026-12-13T01:12:57Z",
+    "node": "v24.22.1",
+    "jobs": [
+      {
+        "id": 150875893642,
+        "name": "operator-tests",
+        "conclusion": "success",
+        "url": "https://github.com/fredbuhr/jessiemessage/actions/runs/49049812264/job/150875893642",
+        "startedAt": "2026-12-13T01:12:16Z",
+        "completedAt": "2026-12-13T01:12:29Z"
+      },
+      {
+        "id": 150875968476,
+        "name": "publish",
+        "conclusion": "success",
+        "url": "https://github.com/fredbuhr/jessiemessage/actions/runs/49049812264/job/150875968476",
+        "startedAt": "2026-12-13T01:12:31Z",
+        "completedAt": "2026-12-13T01:12:56Z"
+      }
+    ],
+    "tests": {
+      "publication": 24,
+      "preparation": 12,
+      "failures": 0
+    },
+    "artifacts": [
+      {
+        "path": "ops/prepare-release1161.py",
+        "git": "f64e2516c47411df089be382c1b10e143bb843a8",
+        "sha256": "77c29467fe1782a15125c18c8852b9b43662f0c960b55a4322b08d57ad902afe",
+        "size": 29576
+      },
+      {
+        "path": "ops/test-prepare-release1161.py",
+        "git": "00bd4036f2867bb4dda418fb699aafc6f73b763a",
+        "sha256": "8024233a238d27ee6373277312b8daf88ea86c40a7dddb717cf318bde3bf71e0",
+        "size": 23302
+      },
+      {
+        "path": "ops/publish-qualified1161.py",
+        "git": "5f7129f453f23020cc64b7d850489560eabef3e4",
+        "sha256": "0850bdb441142e27e44e2579574a51e84801c5ef3792d09faccb2dc0ba5644ec",
+        "size": 17961
+      },
+      {
+        "path": "ops/test-publish-qualified1161.py",
+        "git": "75ac28424fdd3e0078f4d49252b18fb4e8798bc7",
+        "sha256": "7ab401167301c4261217b7e22a4123ccd846151086d21bc11c067408c52c9c04",
+        "size": 29569
+      },
+      {
+        "path": ".github/workflows/publish-qualified1161.yml",
+        "git": "759496106aa3e2ca2d32954b8e21b71219d82e56",
+        "sha256": "e5b9f1a604ef6ab5e9cca2eca50686c223c382efad2aec393e9d85c6f454ee68",
+        "size": 2243
+      }
+    ]
+  },
+  "receipt": {
+    "status": "published_verified",
+    "previousReleasePreserved": true,
+    "previousReleaseId": 439283371,
+    "uniqueReleaseVerified": true,
+    "nodeVersion": "24.22.1",
+    "schemaMigrations": 38,
+    "applicationTables": 37,
+    "normalMigrations": 33,
+    "videoMigrations": 3,
+    "experienceMigrations": 2,
+    "releases": [
+      {
+        "tag": "v1.16.1",
+        "source": "d8ae2142ac750f9bf830e23f409587140fce1614",
+        "tree": "61486a65712ce84248a86837c54602d1bc03d8d5",
+        "ciRun": "49049184179",
+        "ciAttempt": 1,
+        "releaseId": 479984499
+      }
+    ],
+    "latest": {
+      "tag": "v1.16.1",
+      "source": "d8ae2142ac750f9bf830e23f409587140fce1614",
+      "id": 479984499
+    },
+    "publicationMode": "created",
+    "created": [
+      "v1.16.1"
+    ],
+    "deploymentPerformed": false
+  },
+  "verification": {
+    "version": true,
+    "tag": true,
+    "latest": true,
+    "previous": true,
+    "main": true,
+    "receipt": true,
+    "operatorChecks": true,
+    "operatorIdentity": true,
+    "diff": true
+  },
+  "hosted": {
+    "lastConfirmed": "1.16.0",
+    "stage": "pending",
+    "check": "pending",
+    "activation": "pending",
+    "verification": "pending",
+    "metadata": "pending"
+  }
+}
