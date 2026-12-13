@@ -45,6 +45,7 @@ let sessionOwner = null; let ownerCheck = null; let bootstrapTask = null; let po
 let pollTimer = null; let cycleRunning = false; let retryDelay = 3000; let sessionCheckedAt = 0;
 // Absolute deadlines keep a shorter polling timer from overriding Retry-After.
 // A quota on one kind of media must not stop receiving or sending text.
+let sendRetryTimer = null;
 let sessionRetryAt = 0, sendRetryAt = 0, thumbnailRetryAt = 0, mediaProbeAt = 0;
 let inboxCursor = null; let inboxMore = false; let inboxLoading = false;
 let inboxRefreshCursor = null; let lastInboxRefresh = 0;
@@ -288,7 +289,7 @@ function clearChat({ keepAvatars = false } = {}) {
   photoPickerContext = pendingPhotoSelection = null;
   clearTimeout(historyFillTimer); historyFillTimer = null; historyAutoRemaining = 3; historyAutoBlocked = false; historyAutoArmed = false;
   historyObserver?.disconnect();
-  conversationLoading(false);
+  conversationLoading(false); el("retry-history").hidden = true;
   followupUI?.clear();
   syncReceivedOverview();
   clearMessageSelection();
@@ -414,7 +415,7 @@ function clearPrivate({ purgeDrafts = false } = {}) {
   photoPickerContext = pendingPhotoSelection = photoSelectionTask = null;
   if (purgeDrafts) drafts.clear(role);
   else {
-    for (const state of states.values()) if (state.conversation) drafts.write(state, { selected: state.id === selected });
+    for (const state of states.values()) if (state.conversation && !state.initialPage) drafts.write(state, { selected: state.id === selected });
     drafts.detach();
   }
   closeChatMenu(); closeComposerTools(); menuOpener = null;
@@ -428,6 +429,7 @@ function clearPrivate({ purgeDrafts = false } = {}) {
   clearNotificationSettings();
   cancelConfirmation(); stopReconnect(); resumeTask = null; retryConnection(false);
   generation += 1; selectionEpoch += 1; visibilityGeneration += 1; ready = false; csrf = null;
+  clearTimeout(sendRetryTimer);
   sessionRetryAt = sendRetryAt = thumbnailRetryAt = mediaProbeAt = 0;
   clearReceived(); receivedEnabled = false;
   sessionOwner = null; ownerCheck = null; bootstrapTask = null; pollEpoch += 1; cycleRunning = false;
@@ -510,7 +512,7 @@ function signOut() {
 function snapshot(state = null) { return { generation, visibilityGeneration, selectionEpoch, id: state?.id, epoch: state?.epoch }; }
 function fresh(ticket, account = false) { return ticket.generation === generation && ticket.visibilityGeneration === visibilityGeneration && (account || (ticket.selectionEpoch === selectionEpoch && (!ticket.id || belongsTo(currentState(), ticket.id, ticket.epoch)))); }
 function retrySeconds(response) {
-  const raw = response.headers?.get?.("Retry-After");
+  const raw = response.headers?.get?.("Retry-After") ?? response.getResponseHeader?.("Retry-After");
   return typeof raw === "string" && /^[1-9][0-9]{0,3}$/.test(raw) ? Math.min(Number(raw), 3600) : undefined;
 }
 function remaining(deadline) { return Math.max(0, Math.ceil((deadline - Date.now()) / 1000)); }
@@ -645,6 +647,11 @@ function conversationPath(state) { return `${chatBase}/conversations/${state.id}
 function reportSendDelay(error, retry) {
   if (error.status !== 429 || error.stale) return false;
   sendRetryAt = Math.max(sendRetryAt, Date.now() + (error.retryAfter ?? 5) * 1000);
+  clearTimeout(sendRetryTimer);
+  sendRetryTimer = setTimeout(() => {
+    const state = currentState();
+    if (visible() && state?.conversation && !state.initialPage) renderMeta(state);
+  }, sendRetryAt - Date.now());
   // A rejected retry says nothing about whether the original send arrived.
   notice(error.notSent && !retry ? "Non envoyé. Réessaie cet envoi dans {seconds} s."
     : "Confirmation en attente. Vérifie la conversation dans {seconds} s avant de réessayer cet envoi.",
@@ -673,7 +680,7 @@ async function handleError(error, state = null) {
   if (role === "admin" && error.status === 403) {
     try {
       if (!await refreshAndContinue()) return;
-      if (state && belongsTo(currentState(), state.id, state.epoch)) {
+      if (state && !state.initialPage && belongsTo(currentState(), state.id, state.epoch)) {
         const result = await request(`${conversationPath(state)}/messages?limit=1`, { state });
         mergeConversation(state, result.conversation); renderMeta(state);
       }
@@ -823,7 +830,8 @@ async function imageUrl(path, state, current = null) {
   const record = { controller, current, promise: null };
   record.promise = (async () => {
     const acquired = await acquireImageSlot(controller.signal); if (!acquired) throw Object.assign(new Error("stale_image"), { stale: true });
-    const timeout = setTimeout(() => controller.abort(), 15000);
+    let timedOut = false;
+    const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 15000);
     try {
       if (record.current && !record.current()) throw staleResponse();
       checkDelay();
@@ -845,6 +853,10 @@ async function imageUrl(path, state, current = null) {
       const url = URL.createObjectURL(blob);
       if (!imageUrls.put(path, url, blob.size)) throw new Error("image_too_large");
       return url;
+    } catch (error) {
+      if (timedOut && fresh(ticket) && version === mediaVersion && sameOwner(owner, sessionOwner)
+        && visible() && !loggingOut && (!record.current || record.current())) throw new Error("image_timeout");
+      throw error;
     } finally { clearTimeout(timeout); releaseImageSlot(); if (imageRequests.get(path) === record) imageRequests.delete(path); }
   })();
   imageRequests.set(path, record); return record.promise;
@@ -1032,6 +1044,25 @@ async function uploadVideo(file, state, transfer) {
   const ticket = snapshot(state), owner = sessionOwner;
   await confirmOwner(ticket, owner);
   if (!fresh(ticket) || transfer.controller.signal.aborted) throw staleResponse();
+  // A valid 201 can be followed by a failed session check. On explicit
+  // retry, prove ownership and size without transferring the MP4 again.
+  if (transfer.pending.uploadReceipt) {
+    const receipt = transfer.pending.uploadReceipt;
+    const timeout = setTimeout(() => transfer.controller.abort(), 15000);
+    try {
+      const response = await fetch(videoBase + "/assets/" + receipt.id + "/content", {
+        method: "HEAD", credentials: "same-origin", cache: "no-store", signal: transfer.controller.signal,
+      });
+      await confirmOwner(ticket, owner);
+      if (!fresh(ticket) || transfer.cancelled) throw staleResponse();
+      if (transfer.controller.signal.aborted) throw new Error("video_check_timeout");
+      if (response.status !== 200 || response.headers.get("Content-Type") !== "video/mp4"
+        || response.headers.get("Content-Length") !== String(file.size)) {
+        throw Object.assign(new Error("video_unconfirmed"), { status: response.status, retryAfter: retrySeconds(response) });
+      }
+      return receipt;
+    } finally { clearTimeout(timeout); }
+  }
   const value = await new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest(); let done = false;
     const abort = () => xhr.abort();
@@ -1047,8 +1078,12 @@ async function uploadVideo(file, state, transfer) {
     });
     xhr.addEventListener("load", () => {
       let result = {}; try { if (xhr.responseText.length <= 8192) result = JSON.parse(xhr.responseText); } catch {}
-      if (xhr.status < 200 || xhr.status >= 300) { finish(Object.assign(new Error("video_upload_failed"), { status: xhr.status, code: result.error })); return; }
-      if (!/^[a-f0-9]{32}$/.test(result.id ?? "") || result.mime !== "video/mp4" || result.bytes !== file.size) { finish(new Error("invalid_video_response")); return; }
+      if (xhr.status < 200 || xhr.status >= 300) { finish(Object.assign(new Error("video_upload_failed"), { status: xhr.status, code: result.error,
+        retryAfter: retrySeconds(xhr), notSent: true })); return; }
+      if (typeof result?.id !== "string" || !/^[a-f0-9]{32}$/.test(result.id) || result.mime !== "video/mp4" || result.bytes !== file.size) { finish(new Error("invalid_video_response")); return; }
+      if (fresh(ticket) && !transfer.controller.signal.aborted && state.pending === transfer.pending) {
+        transfer.pending.uploadReceipt = { id: result.id };
+      }
       finish(null, result);
     });
     xhr.addEventListener("error", () => finish(new Error("video_upload_failed")));
@@ -1918,7 +1953,7 @@ function renderMeta(state) {
   renderVideoDraft(state);
   renderDraft(state);
   el("pending-controls").hidden = state.pending?.status !== "retry";
-  el("retry-send").disabled = !conversation.canSend || sendBusy;
+  el("retry-send").disabled = !conversation.canSend || sendBusy || Date.now() < sendRetryAt;
   el("older-messages").hidden = !state.hasMoreBefore; el("older-messages").disabled = olderBusy;
   if (role === "admin") {
     if (crm) crm.updateConversation(conversation);
@@ -2050,7 +2085,7 @@ function watchHistory() {
   if (currentState()?.hasMoreBefore) historyObserver.observe(el("older-messages"));
 }
 function scheduleHistoryFill() {
-  if (!historyAutoArmed && el("messages").children.length > 0) return;
+  if (currentState()?.initialPage || !historyAutoArmed && el("messages").children.length > 0) return;
   if (historyFillTimer !== null || !ready || !visible() || selectionLoading || olderBusy || newerBusy || historyAutoBlocked || historyAutoRemaining <= 0) return;
   historyFillTimer = setTimeout(() => {
     historyFillTimer = null;
@@ -2063,7 +2098,7 @@ function scheduleHistoryFill() {
   }, 0);
 }
 function renderMessages(state, { initial = false, ownSend = false, prepend = false } = {}) {
-  if (!belongsTo(currentState(), state.id, state.epoch)) return;
+  if (state.initialPage || !belongsTo(currentState(), state.id, state.epoch)) return;
   const focused = document.activeElement;
   const focusedRow = [...messageRows.values()].find((row) => row.article.contains(focused));
   const scroll = el("message-scroll"); const atBottom = nearBottom(scroll); const anchor = viewportAnchor(); const oldTop = scroll.scrollTop;
@@ -2135,9 +2170,24 @@ function mergeMessagePage(state, result) {
     notice(pending.kind === "image" ? "Photo enregistrée." : pending.kind === "video" ? "Vidéo enregistrée." : "Message enregistré.");
   }
 }
-async function selectConversation(id, { focus = false, target = null } = {}) {
+async function retryHistory(automatic) {
+  const state = currentState(), page = state?.initialPage;
+  if (!page || selectionLoading || !ready || !visible() || automatic && !page.retry) return;
+  const wait = remaining(Math.max(page.after, sessionRetryAt));
+  if (wait) {
+    if (!automatic) notice("Patiente encore {seconds} s avant de réessayer.", true, "chat-status", { seconds: ui.numberParam(wait) });
+    return;
+  }
+  await selectConversation(state.id, { target: page.target, automatic });
+  if (page.target && page.reference && pendingNotification === page.reference && currentState()?.id === state.id
+    && !currentState().initialPage && focusNotification(page.target)) {
+    pendingNotification = null; history.replaceState(null, "", location.pathname); retryConnection(false);
+  }
+}
+async function selectConversation(id, { focus = false, target = null, automatic = false } = {}) {
   if (focus && !target && pendingNotification) { pendingNotification = null; history.replaceState(null, "", location.pathname); }
-  if (id === selected && !currentState()?.selectionFailed && (target ? currentState()?.messages.get(target.sequence)?.id === target.messageId : !currentState()?.hasMoreAfter && !currentState()?.notificationSequence)) { if (focus) focusVisible(el("message-scroll")); return; }
+  if (id === selected && currentState()?.initialPage && (selectionLoading || currentState().initialPage.after > Date.now())) return;
+  if (id === selected && !currentState()?.initialPage && (target ? currentState()?.messages.get(target.sequence)?.id === target.messageId : !currentState()?.hasMoreAfter && !currentState()?.notificationSequence)) { if (focus) focusVisible(el("message-scroll")); return; }
   const previous = currentState(); if (previous) { previous.draft = el("message-body").value; if (previous.pending?.status === "sending") retrySend(previous); }
   selectionEpoch += 1; stopPolling(); abortRequests(true); inboxLoading = false; olderBusy = false; newerBusy = false; sendBusy = false; readBusy = false; selectionLoading = true;
   selected = id;
@@ -2147,6 +2197,9 @@ async function selectConversation(id, { focus = false, target = null } = {}) {
   const state = oldState ? { ...oldState, epoch: selectionEpoch } : makeConversationState(id, selectionEpoch);
   // Ordinary navigation always opens the current tail, even after this tab
   // previously displayed an old notification window. Draft/pending state stays.
+  // No event cursor or pagination action may take the place of this page.
+  state.quietPolls = 0; retryDelay = 3000;
+  state.initialPage = { target, reference: target && pendingNotification, retry: true, after: 0 };
   state.messages = new Map(); state.conversation = null; state.notificationSequence = target?.sequence ?? null;
   if (state.pending?.status === "sending") retrySend(state);
   states.delete(id); states.set(id, state);
@@ -2166,32 +2219,37 @@ async function selectConversation(id, { focus = false, target = null } = {}) {
     const anchor = target ? `&after=${(BigInt(target.sequence) - 1n).toString()}` : "";
     const result = await request(`${conversationPath(state)}/messages?limit=50${anchor}`, { state });
     const recovered = state.draftHydrated ? null : drafts.read(state.id);
+    if (!currentHistoryPage(state, result)) throw new Error("history_changed");
     state.draftHydrated = true;
     if (recovered && !state.draft && !state.pending && !state.imageDraft && !state.videoDraft) {
       state.draft = recovered.text;
-      if (recovered.pending) state.pending = { clientMessageId: recovered.pending.clientMessageId, body: recovered.text, status: "retry" };
+      if (recovered.pending) state.pending = { replyThrough: null, ...recovered.pending, body: recovered.text, status: "retry" };
     }
     mergeMessagePage(state, result);
     el("message-body").value = state.draft;
     state.eventCursor = sequence(result.eventCursor); state.hasMoreBefore = result.hasMoreBefore; state.nextBefore = result.nextBefore;
     state.hasMoreAfter = result.hasMoreAfter === true; state.nextAfter = result.nextAfter ?? null;
     inbox.set(id, result.conversation);
+    state.initialPage = null;
     renderMessages(state, { initial: true });
     if (recovered && state.pending) notice("Un envoi reste à confirmer. Réessaie cet envoi pour reprendre la même demande.");
     else if (recovered && state.draft) notice(recovered.hadAttachment ? "Ton brouillon texte a été retrouvé. Ajoute à nouveau les pièces jointes." : "Ton brouillon texte a été retrouvé.");
-    state.selectionFailed = false; selectionResolved = true;
+    selectionResolved = true;
     armMessageAnnouncement(state);
   } catch (error) {
     await handleError(error, state);
     if (!error.stale && belongsTo(currentState(), state.id, state.epoch)) {
-      state.selectionFailed = true;
+      state.initialPage = { target, reference: target && pendingNotification,
+        retry: !automatic && (!error.status || error.status === 429 || error.status >= 500),
+        after: Date.now() + (error.retryAfter ?? 0) * 1000 };
+      el("retry-history").hidden = false;
       ui.text(el("conversation-status"), "La connexion est momentanément indisponible. Réessaie dans un instant.");
     }
   }
   finally { if (belongsTo(currentState(), state.id, state.epoch)) { conversationLoading(false); selectionLoading = false; if (selectionResolved && state.conversation) renderMeta(state); scheduleHistoryFill(); schedulePolling(retryDelay); } }
 }
 async function loadNewer({ latest = false, automatic = false } = {}) {
-  const state = currentState(); if (!state || newerBusy || olderBusy || !visible() || !latest && (!state.hasMoreAfter || !state.nextAfter)) return;
+  const state = currentState(); if (!state || state.initialPage || newerBusy || olderBusy || !visible() || !latest && (!state.hasMoreAfter || !state.nextAfter)) return;
   if (!automatic) { historyAutoRemaining = 3; historyAutoBlocked = false; }
   const boundary = state.nextAfter;
   const ticket = snapshot(state); newerBusy = true;
@@ -2246,7 +2304,7 @@ async function openNotification() {
   }
 }
 async function loadOlder({ automatic = false } = {}) {
-  const state = currentState(); if (!state || olderBusy || newerBusy || !ready || !visible() || !state.hasMoreBefore || !state.nextBefore) return;
+  const state = currentState(); if (!state || state.initialPage || olderBusy || newerBusy || !ready || !visible() || !state.hasMoreBefore || !state.nextBefore) return;
   if (automatic && (historyAutoBlocked || historyAutoRemaining <= 0)) return;
   if (automatic) historyAutoRemaining -= 1; else { historyAutoRemaining = 3; historyAutoBlocked = false; }
   const boundary = state.nextBefore;
@@ -2292,23 +2350,33 @@ async function fetchEvents(state) {
 }
 function schedulePolling(delay = retryDelay) {
   if (!ready || !visible()) return;
-  clearTimeout(pollTimer); pollTimer = setTimeout(() => { void poll(); }, Math.max(delay, sessionRetryAt - Date.now()));
+  clearTimeout(pollTimer); pollTimer = setTimeout(() => { void poll(); }, Math.max(delay, sessionRetryAt - Date.now(), (currentState()?.initialPage?.after ?? 0) - Date.now()));
 }
 async function poll() {
   if (!ready || !visible()) return;
   if (sessionRetryAt > Date.now()) { schedulePolling(0); return; }
   if (cycleRunning) { schedulePolling(300); return; }
   if (selectionLoading) { schedulePolling(); return; }
+  if (currentState()?.initialPage) { await retryHistory(true); return; }
   cycleRunning = true; const cycle = ++pollEpoch; const ticket = snapshot(); let catchup = false;
   try {
     if (Date.now() - sessionCheckedAt > 60000 && !await refreshAndContinue()) return;
     if (mediaProbeAt && Date.now() >= mediaProbeAt) await refreshMediaCapability();
     if (role === "admin" && Date.now() - lastInboxRefresh >= 30000) await loadInbox(false, true);
-    const state = currentState(); if (state) catchup = await fetchEvents(state);
+    if (!fresh(ticket) || selectionLoading) return;
+    const state = currentState();
+    if (state && !state.initialPage) {
+      const cursor = state.eventCursor;
+      catchup = await fetchEvents(state);
+      state.quietPolls = !catchup && state.eventCursor === cursor && !state.pending && !state.draft && !state.imageDraft
+        && !state.videoDraft && !state.photoBatch ? (state.quietPolls ?? 0) + 1 : 0;
+    }
     else if (role === "admin" && receivedEnabled && !receivedExpanded && el("received-list")?.parentElement?.scrollTop < 48 && Date.now() - receivedRefreshedAt >= 15000) await loadReceived();
     panel?.retryVisible?.();
     void announcementUI?.refresh();
-    retryDelay = 3000;
+    // Keep active conversations responsive. After 30 s at rest, halve
+    // background reads until the next event or local interaction.
+    retryDelay = state?.quietPolls >= 10 ? 6000 : 3000;
     if (sendRetryAt <= Date.now()) notice("");
   } catch (error) {
     if (!error.stale) {
@@ -2425,6 +2493,7 @@ async function sendVideo(retry = false, reply = null) {
       const result = await uploadVideo(pending.file, state, transfer);
       if (!fresh(ticket) || transfer.cancelled || transfer.controller.signal.aborted || state.pending !== pending) return;
       if (!completeVideoUpload(state, pending.clientMessageId, result.id)) return;
+      delete pending.uploadReceipt;
       renderMeta(state);
     }
     if (transfer.cancelled || transfer.controller.signal.aborted || !fresh(ticket)) return;
@@ -2439,7 +2508,7 @@ async function sendVideo(retry = false, reply = null) {
     } else if (!error.stale && state.pending) {
       if (!rejectPendingVideoSend(state, error.status)) retrySend(state);
       if ([401, 403].includes(error.status)) await handleError(error, state);
-      else if (!pending.videoId || !reportSendDelay(error, retry)) notice(videoErrorText(error), true);
+      else if (!reportSendDelay(error, retry)) notice(videoErrorText(error), true);
     }
   } finally {
     controllers.delete(transfer.controller);
@@ -2809,7 +2878,11 @@ el("insert-line-break").addEventListener("click", () => {
   textarea.setSelectionRange(start + 1, start + 1);
   state.draft = textarea.value; renderDraft(state);
 });
-el("message-body").addEventListener("input", () => { const state = currentState(); if (state) { state.draft = el("message-body").value; renderDraft(state); } });
+el("message-body").addEventListener("input", () => {
+  const state = currentState(); if (!state || state.initialPage) return;
+  if (state.quietPolls >= 10 && retryDelay === 6000) { state.quietPolls = 0; retryDelay = 3000; schedulePolling(0); }
+  state.draft = el("message-body").value; renderDraft(state);
+});
 el("retry-send").addEventListener("click", () => { void sendWithFocus(true, el("retry-send")); });
 el("pick-image").addEventListener("click", () => { if (!el("pick-image").disabled) { photoPickerContext = photoSelectionContext(); closeComposerTools(); el("image-file").click(); focusVisible(el("open-composer-tools")); } });
 el("image-file").addEventListener("change", chooseFile);
@@ -2955,6 +3028,7 @@ if (globalThis.visualViewport) {
   visualViewport.addEventListener("resize", fitViewport); visualViewport.addEventListener("scroll", positionComposerTools); fitViewport();
 }
 window.addEventListener("resize", resizeComposer);
+el("retry-history").addEventListener("click", () => { void retryHistory(false); });
 el("retry-connection").addEventListener("click", () => { void resumeConnection({ reset: true }); });
 el("cancel-delete").addEventListener("click", cancelConfirmation);
 el("confirm-delete").addEventListener("close", () => {

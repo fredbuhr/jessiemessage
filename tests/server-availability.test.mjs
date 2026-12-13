@@ -180,7 +180,9 @@ test("limited chat navigations get a private-data-free retry page while API, non
     assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
     const html = await page.text();
     assert.match(html, /5 s/); assert.ok(html.includes(`href="${path}"`));
-    assert.doesNotMatch(html, /private-query|not public|try_again_later|<script|http-equiv/i);
+    const helper = '<script src="/notification-link.js"></script>';
+    assert.ok(html.includes(helper));
+    assert.doesNotMatch(html.replace(helper, ""), /private-query|not public|try_again_later|<script|http-equiv|onclick=/i);
     const head = await fetch(base + path, { method: "HEAD", headers });
     assert.equal(head.status, 429); assert.match(head.headers.get("content-type"), /^text\/html/);
     assert.equal(await head.text(), "");
@@ -188,5 +190,24 @@ test("limited chat navigations get a private-data-free retry page while API, non
   for (const [path, method] of [["/api/chat/client/conversation", "GET"], ["/messages", "POST"]]) {
     const result = await fetch(base + path, { method, headers });
     assert.equal(result.status, 429); assert.deepEqual(await result.json(), { error: "try_again_later" });
+  }
+});
+
+test("all protected admin documents provide an HTML retry without exposing queries or affecting JSON and scripts", async t => {
+  const server = createAppServer({
+    authHandler: async () => { throw new Error("unreachable"); },
+    admission: { enter() { throw Object.assign(new Error("not public"), { code: "REQUEST_RATE_LIMIT", retryAfter: 23 }); } },
+  });
+  t.after(() => close(server)); const base = await listen(server);
+  for (const path of ["/admin", "/admin/clients", "/admin/media", "/admin/broadcasts", "/admin/tasks",
+    "/admin/announcements", "/admin/readiness", "/admin/privacy", "/admin/backups", "/admin/closures"]) {
+    const page = await fetch(base + path + "?search=private", { headers: { Accept: "text/html" } });
+    assert.equal(page.status, 429); assert.equal(page.headers.get("retry-after"), "23");
+    const html = await page.text();
+    assert.ok(html.includes('href="' + path + '"')); assert.doesNotMatch(html, /private|<script|try_again_later/i);
+  }
+  for (const path of ["/admin", "/crm.js", "/api/auth/session"]) {
+    const raw = await fetch(base + path, { headers: { Accept: "application/json" } });
+    assert.equal(raw.status, 429); assert.deepEqual(await raw.json(), { error: "try_again_later" });
   }
 });

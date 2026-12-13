@@ -370,3 +370,18 @@ test("CRM keeps a bounded previous-page trail with an absolute page number and a
   await f.emit(first, "click"); assert.equal(label.textContent, "Page 1"); assert.equal(f.contactSnapshots.at(-1).rows[0].id, id(1));
   assert.equal(f.contactSnapshots.at(-1).rows.length, 50);
 });
+
+test("reply-filter updates cannot swallow a search while its debounce is pending", async t => {
+  const contact = { id: id(2), unreadCount: 2, reply: { needed: true, version: "1" } };
+  const f = await harness(t, ({ path }) => path.includes("/contacts?") ? { contacts: [contact], hasMore: false, nextCursor: null } : undefined,
+    { repliesEnabled: true });
+  const grid = f.body.querySelectorAll(".crm-filters")[0];
+  const [q, unread, reply] = grid.querySelectorAll("input"), selects = grid.querySelectorAll("select");
+  selects[0].value = selects[1].value = ""; selects[2].value = selects[3].value = "all";
+  unread.checked = false; reply.checked = true; await f.emit(reply, "change"); await f.settle();
+  q.value = "Luna"; await f.emit(q, "input");
+  f.ui.updateConversation({ ...contact, reply: { needed: false, version: "2" } });
+  await new Promise(resolve => setTimeout(resolve, 590)); await f.settle();
+  const url = new URL(f.calls.filter(c => c.path.includes("/contacts?")).at(-1).path, "https://example.invalid");
+  assert.equal(url.searchParams.get("q"), q.value); assert.equal(url.searchParams.get("reply"), "1");
+});

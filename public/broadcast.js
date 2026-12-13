@@ -14,6 +14,7 @@ const replace = (element, ...children) => { ui.forget(element); element.replaceC
 const el = (id) => document.getElementById(id);
 const state = createBroadcastState(); const controllers = new Set(); const campaigns = new Map(); const assets = new Map();
 let cancelSessionCheck = null; let sessionPaused = false; let cookieRefreshAt = Date.now() + 300000; let pollTimer = null; let contactCursor = null; let contactMore = false; let contactsBusy = false;
+let campaignRetryAt = 0, campaignTimer = null, videoRetryAt = 0, videoRetryTimer = null;
 let historyCursor = null; let historyMore = false; let historyStarted = false; let historyBusy = false; let historyRetryAt = 0; let detailId = null; let detailEpoch = 0;
 let historyAfter = null; let historyBack = []; let historyNumber = 1; let activityIds = new Set(); let archiveIds = new Set();
 let photoAfter = null; let photoBack = []; let photoNumber = 1; let photoPageIds = new Set();
@@ -66,6 +67,7 @@ function clearDisplay() {
   el("composition").disabled = false; el("allow-repeat").checked = false; clearPhoto(); clearVideo();
 }
 function clearPrivate(isVisible = false) {
+  clearTimeout(campaignTimer); clearTimeout(videoRetryTimer); campaignRetryAt = videoRetryAt = 0;
   photoPickerOwner = null; photoSelection = null; videoPickerOwner = null; videoSelection = null;
   for (const controller of controllers) controller.abort(); controllers.clear(); cancelSessionCheck?.(); clearTimeout(pollTimer); cancelSessionCheck = null; pollTimer = null; sessionPaused = false;
   clearBroadcast(state, { visible: isVisible }); resumeTask = null; labelsLoaded = false; resumeContacts = false; detailEpoch += 1; detailId = null; campaigns.clear(); assets.clear();
@@ -207,6 +209,18 @@ function report(error, target) {
   if (error.stale) return;
   if (error.status === 401) { signOut(); return; }
   if (error.status === 403) { state.csrfFailed = true; el("reload").hidden = false; }
+  if (error.status === 429 && target === "send-status") {
+    const delay = (error.retryAfter ?? 60) * 1000;
+    campaignRetryAt = Date.now() + delay;
+    clearTimeout(campaignTimer);
+    campaignTimer = setTimeout(() => { if (state.visible && visible() && !sessionPaused) renderControls(); }, delay);
+  }
+  if (error.status === 429 && target === "video-status") {
+    const delay = (error.retryAfter ?? 60) * 1000;
+    videoRetryAt = Date.now() + delay;
+    clearTimeout(videoRetryTimer);
+    videoRetryTimer = setTimeout(() => { if (state.visible && visible() && !sessionPaused) renderControls(); }, delay);
+  }
   if (error.status === 429 && target === "history-status") historyRetryAt = Date.now() + (error.retryAfter ?? 60) * 1000;
   notice(errorText(error), true, target); renderControls();
 }
@@ -274,7 +288,7 @@ function renderControls() {
   ui.text(el("audience-help"), state.audienceMode === "all" ? "Ton message sera envoyé à tous tes clients éligibles. Vérifie leur nombre avant de confirmer."
     : state.audienceMode === "filtered" ? "Tous les clients correspondant aux filtres sont concernés, y compris ceux des autres pages." : "Coche les clients de ton choix. Tes choix sont conservés entre les pages.");
   el("uncertain").hidden = state.pending?.status !== "uncertain";
-  el("retry").disabled = sendBusy || state.csrfFailed;
+  el("retry").disabled = sendBusy || state.csrfFailed || Date.now() < campaignRetryAt;
   el("contacts").hidden = state.audienceMode === "all" || contactsDirty;
   el("more-contacts").hidden = !contactMore || state.audienceMode === "all" || contactsDirty; el("more-contacts").disabled = contactsBusy || frozen;
   el("previous-contacts").hidden = !contactBack.length || state.audienceMode === "all" || contactsDirty; el("previous-contacts").disabled = contactsBusy || frozen;
@@ -303,7 +317,7 @@ function renderControls() {
   el("pick-video").disabled = frozen || !!photoTransfer || !!videoTransfer || state.csrfFailed || state.session?.videoCreationEnabled === false;
   el("video-file").disabled = frozen || !!photoTransfer || !!videoTransfer || state.csrfFailed || state.session?.videoCreationEnabled === false;
   el("upload-video").hidden = !videoDraft || !!videoDraft.id || videoDraft.failed === true || !!videoTransfer;
-  el("upload-video").disabled = frozen || !!photoTransfer || !videoDraft?.ready || videoDraft.invalid || state.csrfFailed || state.session?.videoCreationEnabled === false;
+  el("upload-video").disabled = Date.now() < videoRetryAt || frozen || !!photoTransfer || !videoDraft?.ready || videoDraft.invalid || state.csrfFailed || state.session?.videoCreationEnabled === false;
   el("remove-video").hidden = !videoDraft || !!videoTransfer; el("remove-video").disabled = frozen || state.csrfFailed;
   el("cancel-video").hidden = !videoTransfer; el("cancel-video").disabled = frozen;
   el("video-progress").hidden = !videoTransfer;
@@ -656,7 +670,7 @@ function removeVideo() {
 }
 async function uploadVideo() {
   const draft = videoDraft;
-  if (!draft?.ready || draft.invalid || draft.id || draft.failed || photoTransfer || videoTransfer || state.session?.videoEnabled !== true || state.session.videoCreationEnabled === false || state.pending || sendBusy || state.csrfFailed || !visible()) return;
+  if (Date.now() < videoRetryAt || !draft?.ready || draft.invalid || draft.id || draft.failed || photoTransfer || videoTransfer || state.session?.videoEnabled !== true || state.session.videoCreationEnabled === false || state.pending || sendBusy || state.csrfFailed || !visible()) return;
   const ticket = broadcastTicket(state), transfer = { controller: new AbortController(), cancelled: false, draft };
   videoTransfer = transfer; controllers.add(transfer.controller); el("video-progress").value = 0;
   notice("Chargement de la vidéo… {percent} %", false, "video-status", { percent: ui.numberParam(0) }); renderControls();
@@ -680,7 +694,12 @@ async function uploadVideo() {
       xhr.addEventListener("load", () => {
         transfer.rejected = xhr.status >= 400 && xhr.status < 500;
         let value = {}; try { if (xhr.responseText.length <= 8192) value = JSON.parse(xhr.responseText); } catch {}
-        if (xhr.status < 200 || xhr.status >= 300) { finish(Object.assign(new Error("video_upload_failed"), { status: xhr.status, code: value.error })); return; }
+        if (xhr.status < 200 || xhr.status >= 300) {
+          const wait = Number(xhr.getResponseHeader?.("Retry-After"));
+          finish(Object.assign(new Error("video_upload_failed"), { status: xhr.status, code: value.error,
+            retryAfter: wait > 0 ? Math.min(3600, Math.ceil(wait)) : 60 }));
+          return;
+        }
         if (!validId(value.id) || value.bytes !== draft.file.size || value.mime !== "video/mp4" || Object.keys(value).length !== 3) { finish(new Error("invalid_video_response")); return; }
         finish(null, value);
       });
@@ -696,7 +715,7 @@ async function uploadVideo() {
     draft.id = result.id; compositionChanged(); notice("Vidéo chargée. Vérifie maintenant les destinataires avant de confirmer la diffusion.", false, "video-status");
   } catch (error) {
     if (!currentBroadcast(state, ticket) || !visible() || videoDraft !== draft || videoTransfer !== transfer) return;
-    draft.failed = true;
+    draft.failed = error.status !== 429 || !transfer.rejected;
     if (error.status === 401) { signOut(); return; }
     if (error.status === 403) { state.csrfFailed = true; el("reload").hidden = false; }
     if (transfer.posted && !transfer.rejected) unconfirmedVideo();
@@ -718,7 +737,7 @@ function cancelVideoUpload() {
 }
 function newId() { return [...crypto.getRandomValues(new Uint8Array(16))].map((value) => value.toString(16).padStart(2, "0")).join(""); }
 async function send(retry = false) {
-  if (!state.visible || !visible() || sessionPaused || sendBusy || photoTransfer || videoTransfer || !retry && videoDraft && (!videoDraft.id || !videoDraft.ready || videoDraft.invalid)) return;
+  if (Date.now() < campaignRetryAt || !state.visible || !visible() || sessionPaused || sendBusy || photoTransfer || videoTransfer || !retry && videoDraft && (!videoDraft.id || !videoDraft.ready || videoDraft.invalid)) return;
   // Only this explicit final action acknowledges the prepared snapshot. The
   // eligibility request never queues a campaign and an uncertain retry keeps
   // its original payload and identifier.

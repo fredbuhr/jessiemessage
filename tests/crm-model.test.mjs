@@ -124,3 +124,12 @@ test("CRM page validation rejects oversized, duplicate and reversed output witho
     assert.equal(state.contacts.get(id(100)).peerName, "Client 100");
   }
 });
+
+test("Paris reminders cannot silently roll through the spring DST gap or a missing calendar date", () => {
+  const before = process.env.TZ;
+  try {
+    process.env.TZ = "Europe/Paris";
+    for (const date of ["2027-03-27T02:30", "2027-03-29T02:30"]) assert.equal(localDateTime(reminderTimestamp(date)), date);
+    for (const date of ["2027-03-28T02:30", "2027-02-29T02:30"]) assert.throws(() => reminderTimestamp(date), /invalid_reminder/);
+  } finally { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; }
+});
