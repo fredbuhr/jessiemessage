@@ -223,3 +223,17 @@ test("a supported open chat acknowledges the click and keeps its browsing contex
   assert.equal(focused, 1); assert.deepEqual(opened, []);
   assert.equal(received[0].type, "jessie-open-notification"); assert.equal(received[0].notification, reference);
 });
+
+test("a vanished notification window opens the validated destination exactly once", async () => {
+  for (const route of ["/messages", "/admin/messages"]) {
+    const listeners = new Map(), opened = [], origin = "https://example.invalid", url = route + "#notification=" + "a".repeat(32);
+    const live = { url: origin + route, async focus() { throw new Error("tab closed"); }, postMessage() { assert.fail(); } };
+    vm.runInNewContext(swSource, { URL, MessageChannel, setTimeout, clearTimeout, self: { location: { origin },
+      addEventListener: (name, callback) => listeners.set(name, callback), clients: {
+        async matchAll() { return [live]; }, async openWindow(path) { opened.push(path); },
+      } } });
+    let pending;
+    listeners.get("notificationclick")({ notification: { data: { url }, close() {} }, waitUntil(value) { pending = value; } });
+    await pending; assert.deepEqual(opened, [url]);
+  }
+});

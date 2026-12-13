@@ -7,6 +7,7 @@ const visible = () => document.visibilityState === "visible", stale = () => Obje
 let loading = false, mutating = false, uncertain = false, paused = false, bootstrapTask = null, logoutBusy = false;
 let cancelSession = null, thumbnailObserver = null, thumbnailQueue = [], thumbnailActive = 0, thumbnailEpoch = 0, previewEpoch = 0, previewUrl = null;
 let deleteTarget = null, previewOpener = null;
+let thumbnailProof = null, retryAt = 0, retryTimer = null;
 let photoSelectionIntent = null, deferredPhoto = null, photoSelectionTask = null;
 const replace = (element, ...children) => { ui.forget(element); element.replaceChildren(...children); };
 const node = (name, source, className) => { const result = document.createElement(name); if (source !== undefined) ui.text(result, source); if (className) result.className = className; return result; };
@@ -34,6 +35,7 @@ function hidePrivate() {
   el("photo-file").value = ""; notice(""); if (el("delete-dialog").open) el("delete-dialog").close(); deleteTarget = null;
 }
 function clearPrivate({ keepDeferredPhoto = false } = {}) {
+  clearTimeout(retryTimer); retryAt = 0; thumbnailProof = null;
   stopRequests(); clearLibrary(state); hidePrivate(); paused = false; uncertain = false; bootstrapTask = null;
   if (!keepDeferredPhoto) deferredPhoto = null;
   // Keep a picker’s original owner proof until its native change event arrives.
@@ -82,6 +84,12 @@ async function transport(path, { ticket = libraryTicket(state), body, raw = null
     if (!response.ok) {
       let data; try { data = await response.json(); } catch { /* A refused response has no trusted private content. */ }
       if (!current(ticket)) throw stale();
+      if (response.status === 429) {
+        const seconds = Number(response.headers?.get?.("Retry-After"));
+        retryAt = Math.max(retryAt, Date.now() + (seconds > 0 ? Math.min(seconds, 3600) : 5) * 1000);
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(() => { controls(); pumpThumbnails(); }, retryAt - Date.now());
+      }
       throw Object.assign(new Error("request_failed"), { status: response.status, code: data?.error });
     }
     if (binaryLimit !== null) {
@@ -100,13 +108,28 @@ async function verifySession(ticket) {
   try { session = await transport("/api/auth/session", { ticket }); } catch (error) { error.proofFailure = true; throw error; }
   if (!acceptLibrarySession(state, session)) { sessionChanged(); throw stale(); }
 }
+// Share a thumbnail check only until its GET starts. Bytes arriving
+// afterwards must wait for a new check, even if the first is still in flight.
+function checkThumbnail(ticket) {
+  if (!thumbnailProof || !current(thumbnailProof.ticket)) {
+    const group = { ticket };
+    group.promise = Promise.resolve().then(() => {
+      if (thumbnailProof === group) thumbnailProof = null;
+      if (!current(ticket) || paused) throw stale();
+      return verifySession(ticket);
+    });
+    thumbnailProof = group;
+  }
+  return thumbnailProof.promise;
+}
 async function request(path, options = {}) {
   const ticket = options.ticket ?? libraryTicket(state);
+  const check = options.thumbnail ? checkThumbnail : verifySession;
   if (paused || !current(ticket) || options.signal?.aborted) throw stale();
-  await verifySession(ticket); if (!current(ticket) || options.signal?.aborted) throw stale();
+  await check(ticket); if (!current(ticket) || options.signal?.aborted) throw stale();
   const result = await transport(path, { ...options, ticket });
   if (options.signal?.aborted) throw stale();
-  await verifySession(ticket); if (!current(ticket) || options.signal?.aborted) throw stale(); return result;
+  await check(ticket); if (!current(ticket) || options.signal?.aborted) throw stale(); return result;
 }
 function report(error, target = "library-status") {
   if (error?.stale) return;
@@ -121,10 +144,11 @@ function report(error, target = "library-status") {
   notice(text, true, target); controls();
 }
 function controls() {
-  const frozen = loading || mutating || paused || uncertain || !!deferredPhoto;
+  const waiting = retryAt > Date.now();
+  const frozen = loading || mutating || paused || uncertain || !!deferredPhoto || waiting;
   el("show-photos").hidden = !state.photos; el("show-videos").hidden = !state.videos;
   for (const kind of ["photos", "videos"]) { el(`show-${kind}`).disabled = frozen; el(`show-${kind}`).setAttribute("aria-pressed", String(state.kind === kind)); }
-  el("refresh-list").disabled = loading || mutating || paused;
+  el("refresh-list").disabled = loading || mutating || paused || waiting;
   el("add-photo").hidden = !state.photos || state.kind !== "photos"; el("photo-file").disabled = frozen;
   el("add-photo").classList.toggle("is-disabled", frozen);
   el("add-video").hidden = !state.videos || state.kind !== "videos"; el("video-help").hidden = el("add-video").hidden;
@@ -155,19 +179,20 @@ async function thumbnail(job) {
   if (!current(ticket) || epoch !== state.listEpoch || viewEpoch !== thumbnailEpoch || state.kind !== "photos") return;
   const controller = new AbortController(); thumbnailControllers.add(controller);
   try {
-    const blob = await request(asset.thumbnailUrl, { ticket, binaryLimit: 524288, signal: controller.signal });
+    const blob = await request(asset.thumbnailUrl, { ticket, thumbnail: true, binaryLimit: 524288, signal: controller.signal });
     if (!current(ticket) || epoch !== state.listEpoch || viewEpoch !== thumbnailEpoch || state.kind !== "photos") return;
     const url = URL.createObjectURL(blob); thumbnailUrls.add(url); const image = node("img"); image.alt = ""; image.width = asset.thumbnailWidth; image.height = asset.thumbnailHeight; image.src = url; replace(host, image);
   } catch (error) {
     if (!current(ticket) || epoch !== state.listEpoch || viewEpoch !== thumbnailEpoch || error.stale) return;
-    ui.text(host, "Aperçu indisponible"); if ([401, 403].includes(error.status)) report(error);
+    if (error.status === 429 && !job.retried) thumbnailQueue.push({ ...job, retried: true });
+    ui.text(host, "Aperçu indisponible"); if ([401, 403, 429].includes(error.status)) report(error);
   } finally { thumbnailControllers.delete(controller); }
 }
 function pumpThumbnails() {
-  while (thumbnailActive < 2 && thumbnailQueue.length) {
-    const job = thumbnailQueue.shift(); thumbnailActive += 1;
-    void thumbnail(job).finally(() => { thumbnailActive -= 1; pumpThumbnails(); });
-  }
+  if (thumbnailActive || !thumbnailQueue.length || paused || retryAt > Date.now()) return;
+  const pair = thumbnailQueue.splice(0, 2);
+  thumbnailActive = pair.length;
+  void Promise.allSettled(pair.map(thumbnail)).finally(() => { thumbnailActive = 0; pumpThumbnails(); });
 }
 function renderRows() {
   clearThumbnails(); const ticket = libraryTicket(state), epoch = state.listEpoch, rows = [];
@@ -192,13 +217,13 @@ function renderRows() {
   pumpThumbnails(); controls();
 }
 async function loadList(action = "current") {
-  if (!state.session || loading || mutating || paused) return false;
+  if (!state.session || loading || mutating || paused || retryAt > Date.now()) return false;
   const ticket = libraryTicket(state), kind = state.kind;
   const after = action === "next" ? state.cursor : action === "previous" ? state.back.at(-1) : action === "first" ? null : state.after;
   if (action === "next" && !state.more || action === "previous" && !state.back.length) return false;
   const back = action === "next" ? [...state.back, state.after].slice(-100) : action === "previous" ? state.back.slice(0, -1) : action === "first" ? [] : state.back;
   const number = action === "next" ? state.page + 1 : action === "previous" ? state.page - 1 : action === "first" ? 1 : state.page;
-  const epoch = ++state.listEpoch; loading = true; clearThumbnails(); controls(); notice("Chargement des médias…");
+  const epoch = state.listEpoch; loading = true; controls(); notice("Chargement des médias…");
   try {
     const root = kind === "photos" ? "/api/media/admin/assets" : "/api/video/admin/assets";
     const data = await request(`${root}?limit=${LIBRARY_PAGE_SIZE}${kind === "photos" ? "&includeCleanupPending=1" : ""}${after ? `&afterId=${after}` : ""}`, { ticket });

@@ -13,4 +13,15 @@
     return `${login ? role === "admin" ? "/admin/login" : "/access" : paths[role]}#notification=${reference}`;
   }
   globalThis.JessieNotificationLink = Object.freeze({ valid, read, destination });
+  // A normal link to the same fragment would scroll without retrying the GET.
+  const retry = globalThis.document?.getElementById?.("retry-page");
+  if (retry && Object.values(paths).includes(location.pathname) && read()) {
+    retry.href = location.pathname + location.hash;
+    retry.addEventListener("click", event => {
+      if (!read()) return;
+      event.preventDefault();
+      history.replaceState(null, "", location.pathname + location.hash);
+      location.reload();
+    });
+  }
 })();

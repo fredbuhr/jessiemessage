@@ -112,13 +112,16 @@ function reply(response, method, statusCode, contentType, body, headers = {}) {
 // no account or query data and no automatic refresh while the quota is full.
 function chatRetryPage(pathname, seconds, english) {
   const title = english ? "Please wait a moment" : "Un instant avant de reprendre";
-  const help = english ? `Wait ${seconds} s before reopening your messages.` : `Attends ${seconds} s avant de rouvrir ta messagerie.`;
+  const chat = pathname === "/messages" || pathname === "/admin/messages";
+  const help = english ? `Wait ${seconds} s before trying again.` : `Attends ${seconds} s avant de réessayer.`;
+  const label = chat ? (english ? "Reopen messages" : "Rouvrir la messagerie") : (english ? "Try again" : "Réessayer");
   return `<!doctype html><html lang="${english ? "en" : "fr"}"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow">
     <title>${title} · JessieMessage</title><link rel="stylesheet" href="/entry.css"></head>
     <body class="page"><main class="entry-main"><div><p class="eyebrow">JessieMessage</p><h1>${title}</h1></div>
     <div class="entry-panel"><p class="subtitle">${help}</p>
-    <a class="button primary" href="${pathname}">${english ? "Reopen messages" : "Rouvrir la messagerie"}</a></div></main></body></html>`;
+    <a id="retry-page" class="button primary" href="${pathname}">${label}</a></div></main>
+    ${chat ? '<script src="/notification-link.js"></script>' : ""}</body></html>`;
 }
 
 export function createAppServer({ authHandler, accessHandler, chatHandler, mediaHandler, videoHandler, profileHandler, passwordHandler, crmHandler, resetHandler, readinessHandler, broadcastHandler, announcementsHandler, tasksHandler, quickRepliesHandler, notificationsHandler, backupHandler, privacyHandler, closureHandler,
@@ -225,7 +228,7 @@ export function createAppServer({ authHandler, accessHandler, chatHandler, media
       const limited = ["REQUEST_RATE_LIMIT", "REQUEST_BUSY"].includes(error?.code);
       const retry = Number.isSafeInteger(error?.retryAfter) ? Math.max(1, Math.min(60, error.retryAfter)) : 5;
       if (limited) countRefusal(pathname, error, retry);
-      const page = limited && (method === "GET" || method === "HEAD") && (pathname === "/messages" || pathname === "/admin/messages")
+      const page = limited && (method === "GET" || method === "HEAD") && (pathname === "/messages" || adminPages.has(pathname))
         && (request.headers["sec-fetch-mode"] === "navigate" || /(?:^|,)\s*text\/html\s*(?:[,;]|$)/i.test(request.headers.accept));
       const body = page ? chatRetryPage(pathname, retry, /^en\b/i.test(request.headers["accept-language"]))
         : JSON.stringify({ error: limited ? "try_again_later" : "service_unavailable" });

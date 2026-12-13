@@ -3049,3 +3049,141 @@ test("an event reconciles a committed POST after a session 429 without resending
   assert.equal(f.element("pending-controls").hidden, true);
   assert.equal(contents(f.element("messages")).match(/Recorded once/g)?.length, 1);
 });
+
+test("initial history recovers both drafts and uncertain sends without polling over them or posting", async () => {
+  for (const role of ["client", "admin"]) for (const pending of [false, true]) for (const status of [503, 429]) {
+    const draftStorage = persistentTabStore(), currentSession = session(1, "A".repeat(43), role);
+    const first = harness({ currentSession, draftStorage, intercept(path, options) {
+      if (pending && path.endsWith("/messages") && options.method === "POST") return response(503, {});
+    } });
+    await readyDraftFixture(first);
+    if (role === "admin") await first.context.selectConversation(first.conversation().id);
+    if (pending) await first.send("Keep"); else await enterPersistentDraft(first, "Keep");
+    const key = first.context.currentState().pending?.clientMessageId;
+    await first.event("pagehide");
+    const saved = [...draftStorage.values.values()];
+    let reads = 0;
+    const next = harness({ currentSession, draftStorage, serverState: first.state, intercept(path) {
+      if (path.endsWith("/messages?limit=50") && ++reads === 1) return status === 429 ? rateLimited(11) : response(503, {});
+    } });
+    await readyDraftFixture(next);
+    if (status === 429) await next.click("retry-history");
+    await next.advance(status === 429 ? 10999 : 2999);
+    assert.equal(reads, 1); assert.equal(next.element("message-body").disabled, true);
+    assert.deepEqual([...draftStorage.values.values()], saved);
+    assert.equal(next.calls.some(c => c.path.includes("/events?")), false);
+    await next.advance(2);
+    assert.equal(reads, 2); assert.equal(next.element("message-body").value, "Keep");
+    assert.equal(next.context.currentState().pending?.clientMessageId, key);
+    assert.equal(posts(next).length, 0); await next.hide();
+  }
+});
+
+test("reopening a known cursor retries one initial page, then waits for an explicit retry", async () => {
+  let failures = 0;
+  const f = harness({ currentSession: session(1, "A".repeat(43), "admin"), intercept(path) {
+    if (path.endsWith("/messages?limit=50") && failures > 0) { failures--; return response(503, {}); }
+  } });
+  await readyDraftFixture(f);
+  const id = f.conversation().id;
+  await f.context.selectConversation(id); assert.equal(f.context.currentState().messages.size, 1);
+  await f.click("back-to-inbox"); failures = 3;
+  await f.context.selectConversation(id); await f.advance(30000);
+  assert.equal(failures, 1); assert.equal(f.element("retry-history").hidden, false);
+  assert.equal(f.calls.some(c => c.path.includes("/events?")), false);
+  failures = 0; await f.click("retry-history");
+  assert.equal(f.context.currentState().messages.size, 1); assert.equal(f.element("retry-history").hidden, true);
+  assert.equal(f.element("message-body").disabled, false);
+});
+
+test("a retried admin draft does not mark a newer client request as answered after reload", async () => {
+  for (const legacy of [false, true]) {
+    const draftStorage = persistentTabStore(), currentSession = session(1, "A".repeat(43), "admin");
+    const first = harness({ currentSession, draftStorage, intercept(path, options) {
+      if (path.endsWith("/messages") && options.method === "POST") return response(503, {});
+    } });
+    await readyDraftFixture(first);
+    const conversation = first.conversation();
+    Object.assign(conversation, { lastReadSequence: "1", reply: { through: "1", version: "4", needed: true } });
+    await first.context.selectConversation(conversation.id); await first.send("First reply");
+    const sent = JSON.parse(posts(first)[0].options.body);
+    assert.equal(sent.replyThrough, "1"); assert.equal(sent.replyVersion, "4");
+    Object.assign(conversation, { lastReadSequence: "2", latestSequence: "2", latestEventSequence: "2",
+      reply: { through: "2", version: "5", needed: true } });
+    first.state.messages.get(conversation.id).push({ id: id(701), sequence: "2", sender: "peer", body: "More",
+      createdAt: now, deletedAt: null, clientMessageId: null });
+    await first.event("pagehide");
+    if (legacy) {
+      const [name, json] = [...draftStorage.values.entries()][0], data = JSON.parse(json);
+      data.entries[0].pending = { clientMessageId: sent.clientMessageId };
+      draftStorage.setItem(name, JSON.stringify(data)); delete sent.replyThrough; delete sent.replyVersion;
+    }
+    const next = harness({ currentSession, draftStorage, serverState: first.state });
+    await readyDraftFixture(next); await next.click("retry-send");
+    assert.deepEqual(JSON.parse(posts(next)[0].options.body), sent);
+  }
+});
+
+test("a thumbnail deadline during the owner check is recoverable while the same row stays visible", async () => {
+  let release, releaseProof, proof = false, reads = 0;
+  const f = harness({ intercept(path, options, state) {
+    if (path === "/api/media/client/capabilities") return response(200, { enabled: true });
+    if (path.endsWith("/messages?limit=50")) return response(200, { conversation: f.conversation(),
+      messages: [{ ...photoFixture(f, { sender: "peer" }), body: "" }], eventCursor: "1", hasMoreBefore: false });
+    if (path.endsWith("/thumb")) {
+      if (++reads > 1) return photoResponse();
+      return new Promise(resolve => { release = () => { proof = true; resolve(photoResponse()); }; });
+    }
+    if (proof && path.endsWith("/session")) {
+      proof = false;
+      return new Promise(resolve => { releaseProof = () => resolve(response(200, state.currentSession)); });
+    }
+  } });
+  await readyDraftFixture(f); await flush(); await f.advance(8000); release(); await flush();
+  await f.advance(8000); releaseProof(); await flush(); await f.advance(30000);
+  assert.equal(reads, 2); assert.ok(f.element("messages").querySelector(".photo-open").querySelector("img"));
+});
+
+test("a lost post-upload proof requires a same-owner HEAD before sending, never a second file transfer", async () => {
+  for (const valid of [false, true]) {
+    let lose = false, checked = 0; const payloads = [];
+    const f = harness({ currentSession: session(1, "A".repeat(43), "admin"), intercept(path, options) {
+      if (path.endsWith("/session") && lose) { lose = false; return response(503, {}); }
+      if (options.method === "HEAD" && path === "/api/video/admin/assets/" + id(902) + "/content") {
+        checked++;
+        return { status: 200, headers: { get: name => name === "Content-Type" ? "video/mp4" : valid ? "23" : "17" } };
+      }
+      if (path.startsWith("/api/video/admin/") && path.endsWith("/messages")) {
+        payloads.push(JSON.parse(options.body)); return rateLimited(10);
+      }
+      return videoCapability(path);
+    } });
+    await readyDraftFixture(f); const uploads = videoTransport(f); await selectVideo(f); await f.send("Caption");
+    lose = true; uploads[0].complete(); await flush();
+    const pending = f.context.currentState().pending;
+    assert.equal(pending.videoId, null); assert.equal(payloads.length, 0);
+    await f.click("retry-send"); assert.equal(checked, 1); assert.equal(uploads.length, 1);
+    assert.equal(payloads.length, valid ? 1 : 0);
+    if (valid) { assert.equal(payloads[0].videoId, id(902)); assert.equal(payloads[0].clientMessageId, pending.clientMessageId); }
+  }
+});
+
+test("a rejected MP4 transfer waits for Retry-After even on a direct second send", async () => {
+  const f = harness({ currentSession: session(1, "A".repeat(43), "admin"), intercept: videoCapability });
+  await readyDraftFixture(f); const uploads = videoTransport(f); await selectVideo(f); await f.send("Wait");
+  const xhr = uploads[0]; xhr.status = 429; xhr.responseText = "{}"; xhr.getResponseHeader = () => "45";
+  xhr.events.get("load")(); await flush();
+  assert.equal(f.element("retry-send").disabled, true);
+  await f.advance(44999); await f.click("retry-send"); assert.equal(uploads.length, 1);
+  await f.advance(1); assert.equal(f.element("retry-send").disabled, false);
+  await f.click("retry-send"); assert.equal(uploads.length, 2);
+});
+
+test("an idle visible chat slows down after 30 seconds and a local edit wakes it once", async () => {
+  const f = harness(); await readyDraftFixture(f);
+  const polls = () => f.calls.filter(c => c.path.includes("/events?")).length;
+  await f.advance(30000); assert.equal(polls(), 10);
+  await f.advance(30000); assert.equal(polls(), 15);
+  await enterPersistentDraft(f, "Wake"); await f.advance(0); assert.equal(polls(), 16);
+  await f.advance(3000); assert.equal(polls(), 17);
+});

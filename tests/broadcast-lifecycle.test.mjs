@@ -1233,3 +1233,20 @@ test("broadcast legacy HEIC preparation receives no converter when the capabilit
     } finally { f.close(); }
   });
 });
+
+test("campaign confirmation honours a 45-second refusal even when retry is called directly", async () => {
+  const keys = [];
+  const f = fixture((path, options) => {
+    if (path === "/api/broadcast/admin/campaigns" && options.method === "POST") {
+      keys.push(JSON.parse(options.body).clientCampaignId);
+      return response({ error: "try_again_later" }, 429, { "retry-after": "45" });
+    }
+  });
+  try {
+    compose(f.ui); await f.ui.send();
+    assert.equal(f.node("retry").disabled, true); assert.equal(f.ui.state.pending.status, "uncertain");
+    await f.ui.send(true);
+    assert.deepEqual(keys, [f.ui.state.pending.payload.clientCampaignId]);
+    assert.ok([...f.timers.values()].some(t => t.delay === 45000));
+  } finally { f.close(); }
+});

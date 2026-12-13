@@ -8,7 +8,18 @@ const keys = (value, names) => value && typeof value === "object" && !Array.isAr
 const text = value => typeof value === "string" && value.length <= 4096 && value.isWellFormed()
   && new TextEncoder().encode(value).length <= 16384
   && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(value);
-const pendingText = (value, body) => keys(value, ["clientMessageId"]) && id(value.clientMessageId)
+// Older entries have no reply boundary. Keep their key but never infer
+// which later client requests were covered by that original response.
+function validPending(value) {
+  if (keys(value, ["clientMessageId"])) return true;
+  const fields = ["clientMessageId", "replyThrough"];
+  if (!keys(value, fields) && !keys(value, [...fields, "replyVersion"])) return false;
+  return typeof value.replyThrough === "string" && /^(0|[1-9][0-9]{0,19})$/.test(value.replyThrough)
+    && BigInt(value.replyThrough) <= 18446744073709551615n
+    && (value.replyVersion === undefined || typeof value.replyVersion === "string"
+      && /^(0|[1-9][0-9]{0,9})$/.test(value.replyVersion) && BigInt(value.replyVersion) <= 4294967295n);
+}
+const pendingText = (value, body) => validPending(value) && id(value.clientMessageId)
   && text(body) && body.trim().length > 0 && !/^[\p{C}\p{Z}]+$/u.test(body);
 const sameOwner = (left, right) => left?.role === right?.role && left?.id === right?.id && left?.csrf === right?.csrf;
 
@@ -43,9 +54,13 @@ export function createChatDrafts({ storage = () => globalThis.sessionStorage, cl
     const record = active, now = currentTime();
     if (!record?.store || now === null || !id(state?.id) || !text(state.draft)) return false;
     const pending = state.pending && !state.pending.kind ? { clientMessageId: state.pending.clientMessageId } : null;
+    if (pending && record.owner.role === "admin" && state.pending.replyThrough != null) {
+      pending.replyThrough = state.pending.replyThrough;
+      if (state.pending.replyVersion !== undefined) pending.replyVersion = state.pending.replyVersion;
+    }
     if (pending && (!pendingText(pending, state.draft) || state.pending.body !== state.draft)) return false;
     const previous = record.entries.find(entry => entry.id === state.id);
-    if (previous?.pending && pending && (previous.pending.clientMessageId !== pending.clientMessageId || previous.text !== state.draft)) return false;
+    if (previous?.pending && pending && (JSON.stringify(previous.pending) !== JSON.stringify(pending) || previous.text !== state.draft)) return false;
     // A media POST may already have committed. Never turn its uncertain
     // caption into a new text-only send after reloading without the file.
     const exclude = Boolean(state.pending?.kind || state.photoBatch?.started);

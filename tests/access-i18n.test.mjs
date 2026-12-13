@@ -599,3 +599,23 @@ test("an invalid or late public entry decision cannot navigate or expose a login
     assert.deepEqual(f.navigations, []); assert.equal(f.get("entry-role-choice").hidden, true);
   } finally { f.dispose(); }
 });
+
+test("temporary link failures retain the invitation in memory only, and retry never registers a client", async () => {
+  for (const code of [429, 503, 404]) {
+    const token = "A".repeat(43); let checks = 0;
+    const f = controller("access", path => path === "/api/access/session" ? response({}, 401)
+      : path === "/api/access/invitation" ? ++checks === 1 ? response({ error: "unavailable" }, code)
+        : response({ expiresAt: Date.now() + 3600000, accessDays: null }) : capability(), { hash: "#invitation=" + token });
+    try {
+      await flush(); assert.equal(f.location.hash, ""); assert.equal(f.get("registration-form").hidden, true);
+      assert.equal(f.get("access-retry").hidden, code === 404);
+      f.get("access-retry").dispatchEvent(new Event("click")); await flush();
+      await f.online(); await flush();
+      assert.equal(checks, code === 404 ? 1 : 2);
+      assert.equal(f.get("registration-form").hidden, code === 404);
+      assert.ok(!f.document.root.textContent.includes(token));
+      assert.ok(f.writes.every(([key]) => key === "jessiemessage.language"));
+      assert.ok(!f.calls.some(c => c.path.endsWith("/register")));
+    } finally { f.dispose(); }
+  }
+});

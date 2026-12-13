@@ -92,7 +92,7 @@ export function localDateTime(timestamp) {
 export function reminderTimestamp(value) {
   if (value === "") return null;
   const timestamp = new Date(value).getTime();
-  if (!Number.isSafeInteger(timestamp) || timestamp < 0 || timestamp > 253402300799999) throw new TypeError("invalid_reminder");
+  if (!Number.isSafeInteger(timestamp) || timestamp < 0 || timestamp > 253402300799999 || localDateTime(timestamp) !== value) throw new TypeError("invalid_reminder");
   return timestamp;
 }
 export function clearCrmState(state) {

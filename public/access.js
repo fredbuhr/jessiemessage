@@ -22,7 +22,7 @@ const connected = element("client-connected");
 const verificationSection = element("email-verification");
 const publicEntry = ["/", "/app", "/index.html"].includes(location.pathname);
 let openConversation = publicEntry;
-let invitationToken = null;
+let invitationToken = null, invitationLink = null, invitationRetryAt = 0;
 let codeEntry = false;
 let verificationToken = null;
 let verificationFlow = false;
@@ -51,12 +51,13 @@ accessI18n.text(recoveryRetry, "Réessayer « Mot de passe oublié ? »");
 element("client-recovery-link").parentElement.append(recoveryRetry);
 
 // Tokens travel in URL fragments, never query strings, storage or page markup.
-const fragment = new URLSearchParams(location.hash.slice(1));
 const notificationReference = globalThis.JessieNotificationLink?.read() ?? null;
-const entries = [...fragment.entries()];
-if (entries.length === 1 && /^[A-Za-z0-9_-]{43}$/.test(entries[0][1])) {
-  if (entries[0][0] === "invitation") invitationToken = entries[0][1];
-  if (entries[0][0] === "verification") { verificationToken = entries[0][1]; verificationFlow = true; }
+{
+  const entries = [...new URLSearchParams(location.hash.slice(1)).entries()];
+  if (entries.length === 1 && /^[A-Za-z0-9_-]{43}$/.test(entries[0][1])) {
+    if (entries[0][0] === "invitation") invitationLink = entries[0][1];
+    if (entries[0][0] === "verification") { verificationToken = entries[0][1]; verificationFlow = true; }
+  }
 }
 const cleanEntryPath = publicEntry ? "/" : "/access";
 history.replaceState(null, "", notificationReference ? `${cleanEntryPath}#notification=${notificationReference}` : cleanEntryPath);
@@ -226,7 +227,11 @@ async function request(path, { body, mutation = false, authenticated = false } =
     try { data = await response.json(); }
     catch { throw Object.assign(new Error("invalid_response"), { status: response.ok ? undefined : response.status }); }
     if (ticket !== generation) throw Object.assign(new Error("stale_response"), { stale: true });
-    if (!response.ok) throw Object.assign(new Error("request_failed"), { status: response.status, code: data.error });
+    if (!response.ok) {
+      const seconds = Number(response.headers?.get?.("Retry-After"));
+      throw Object.assign(new Error("request_failed"), { status: response.status, code: data.error,
+        retryAfter: seconds > 0 ? Math.min(seconds, 3600) : 0 });
+    }
     return data;
   } catch (error) {
     if (ticket !== generation) throw Object.assign(new Error("stale_response"), { stale: true });
@@ -250,6 +255,7 @@ async function submit(action) {
   finally { if (epoch === submitEpoch) { globalThis.JessiePasswordFields?.resetAll(); for (const input of document.querySelectorAll('input[type="password"]')) input.value = ""; setBusy(false); updateRecoveryLink(); } }
 }
 loginForm.addEventListener("submit", (event) => {
+  invitationLink = null;
   event.preventDefault(); void submit(async () => {
     notice("Connexion en cours…");
     const email = element("login-email").value;
@@ -299,7 +305,7 @@ registrationForm.addEventListener("submit", (event) => {
     element("login-email").value = email; element("resend-email").value = email;
   });
 });
-function returnToLogin() { codeEntry = false; invitationToken = null; verificationToken = null; invitationCodeForm.reset(); registrationForm.reset(); signedOut(); element("login-email").focus(); }
+function returnToLogin() { invitationLink = null; codeEntry = false; invitationToken = null; verificationToken = null; invitationCodeForm.reset(); registrationForm.reset(); signedOut(); element("login-email").focus(); }
 function uncertainRegistration(email = "") {
   returnToLogin();
   element("login-email").value = email; element("resend-email").value = email;
@@ -310,7 +316,7 @@ element("show-login").addEventListener("click", returnToLogin);
 element("cancel-invitation-code").addEventListener("click", returnToLogin);
 element("verification-login-button").addEventListener("click", returnToLogin);
 element("show-invitation-code").addEventListener("click", () => {
-  if (busy || !visible()) return; invitationToken = null; codeEntry = true; signedOut(); element("invitation-code").focus();
+  if (busy || !visible()) return; invitationLink = null; invitationToken = null; codeEntry = true; signedOut(); element("invitation-code").focus();
 });
 function invitationSummary(invitation) {
   if (!invitation || !Number.isSafeInteger(invitation.expiresAt) || invitation.expiresAt < 0 || invitation.expiresAt > 253402300799999
@@ -380,6 +386,9 @@ function sessionUnavailable() {
 }
 async function refreshSession() {
   if (busy || checkingSession || !visible()) return;
+  if (invitationLink && Date.now() < invitationRetryAt) {
+    element("access-retry").hidden = false; notice("Trop de tentatives. Patiente un moment avant de réessayer.", true); return;
+  }
   if (registrationInterrupted) { registrationInterrupted = false; uncertainRegistration(); return; }
   // A mailbox link can belong to a different client than the existing cookie.
   // Keep its explicit sign-in intent until credentials and current owner pass.
@@ -391,27 +400,33 @@ async function refreshSession() {
     const session = await request(publicEntry ? "/api/entry" : "/api/access/session");
     if (epoch === sessionRefreshEpoch && submission === submitEpoch && visible()) {
       if (publicEntry) showEntry(session); else signedIn(session);
+      if (invitationLink && !loginForm.hidden) await inspectInvitationLink();
+      else invitationLink = null;
     }
   } catch (error) {
     if (error.stale || epoch !== sessionRefreshEpoch || submission !== submitEpoch || !visible()) return;
-    if (error.status === 401) signedOut();
+    if (error.status === 401 && invitationLink) await inspectInvitationLink();
+    else if (error.status === 401) signedOut();
     else sessionUnavailable();
   } finally { if (epoch === sessionRefreshEpoch) checkingSession = false; }
 }
 element("check-client-access").addEventListener("click", () => { if (!busy && !checkingSession) { pendingPolls = 0; void refreshSession(); } });
 element("access-retry").addEventListener("click", () => { void refreshSession(); });
 window.addEventListener("online", () => { if (visible()) void refreshSession(); });
-async function start() {
-  if (!visible()) return;
-  await refreshSession();
-  if (!visible()) return;
-  if (invitationToken) {
-    try {
-      const invitation = await request("/api/access/invitation", { mutation: true, body: { token: invitationToken } });
-      invitationSummary(invitation);
-    } catch (error) {
-      if (!error.stale) { invitationToken = null; signedOut(errorMessage(error)); }
-    }
+async function inspectInvitationLink() {
+  // Retain only the unconfirmed link in this tab. Never replay a registration.
+  const token = invitationLink;
+  try {
+    const invitation = await request("/api/access/invitation", { mutation: true, body: { token } });
+    if (token !== invitationLink || !visible()) return;
+    invitationSummary(invitation);
+    invitationToken = token; invitationLink = null; signedOut();
+  } catch (error) {
+    if (error.stale || token !== invitationLink || !visible()) return;
+    if (error.status && error.status < 500 && ![408, 429].includes(error.status)) invitationLink = null;
+    invitationRetryAt = Date.now() + (error.retryAfter ?? 0) * 1000;
+    signedOut(errorMessage(error));
+    element("access-retry").hidden = !invitationLink;
   }
 }
 function clearPrivateAccessSummary() {
@@ -434,4 +449,4 @@ function hideAccess() {
 document.addEventListener("visibilitychange", () => { if (visible()) void refreshSession(); else hideAccess(); });
 window.addEventListener("pagehide", hideAccess);
 window.addEventListener("pageshow", (event) => { if (event.persisted) void refreshSession(); });
-void start();
+void refreshSession();

@@ -334,3 +334,20 @@ test("library legacy HEIC preparation receives no converter when the capability 
     assert.equal(writes[0].options.body, prepared); assert.equal(h.context.tools.state.selected.id, id(99));
   });
 });
+
+test("a hundred thumbnails fit within the session quota and a failed page keeps the last usable grid", async () => {
+  let unavailable = false;
+  const h = harness({ respond(path) {
+    if (unavailable && path.startsWith("/api/media/admin/assets?")) return response(503, {});
+  } });
+  h.rows.push(...Array.from({ length: 55 }, (_, i) => photo(i + 46)));
+  await h.start();
+  for (let i = 1; i < 5; i++) { assert.equal(await h.context.tools.loadList("next"), true); await flush(); }
+  assert.equal(h.created.length, 100); assert.equal(h.revoked.length, 80);
+  assert.ok(h.calls.length <= 275, "allow for unrelated operations under 300 requests per minute");
+  unavailable = true;
+  assert.equal(await h.context.tools.loadList("previous"), false);
+  assert.equal(h.context.tools.state.page, 5); assert.equal(h.revoked.length, 80);
+  assert.equal(h.ids.get("media-grid").querySelectorAll("img").length, 20);
+  await h.hide(); assert.equal(h.revoked.length, 100);
+});

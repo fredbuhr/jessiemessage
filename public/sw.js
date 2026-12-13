@@ -20,14 +20,17 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil((async () => {
-    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    let windows = [];
+    try { windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true }); } catch { /* use the validated fallback */ }
     const hint = event.notification.data?.url;
     const path = typeof hint === "string" && /^\/(?:admin\/)?messages#notification=[a-f0-9]{32}$/.test(hint) ? hint : "/app";
     const target = new URL(path, self.location.origin).href;
     const existing = windows.find((client) => client.url === target && typeof client.focus === "function");
     // WindowClient.url may retain its initial fragment after in-page navigation.
     // A targeted alert must be delivered again even when that old URL matches.
-    if (existing && path === "/app") return existing.focus();
+    if (existing && path === "/app") {
+      try { return await existing.focus(); } catch { return self.clients.openWindow(path); }
+    }
     if (path !== "/app" && typeof MessageChannel === "function") {
       const route = path.split("#")[0];
       const candidates = windows.filter((client) => { try { const url = new URL(client.url); return url.origin === self.location.origin && url.pathname === route; } catch { return false; } });
@@ -35,7 +38,7 @@ self.addEventListener("notificationclick", (event) => {
       if (live && typeof live.postMessage === "function" && typeof live.focus === "function") {
         // A supporting chat queues the intent without reloading its drafts.
         // An older tab that cannot acknowledge it remains open and untouched.
-        await live.focus();
+        try { await live.focus(); } catch { return self.clients.openWindow(path); }
         const accepted = await new Promise((resolve) => {
           const channel = new MessageChannel();
           const done = (value) => { clearTimeout(timer); channel.port1.close(); channel.port2.close(); resolve(value); };

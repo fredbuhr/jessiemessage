@@ -17,7 +17,7 @@ import { startWebDriver, tabUntil, waitUntil } from "./webdriver.mjs";
 
 const password = "Synthetic navigation password", email = "client@example.invalid";
 const reference = "b".repeat(32), screenshots = new URL("../../artifacts/homepage/", import.meta.url);
-async function fixture() {
+async function fixture(admission) {
   const directory = await mkdtemp(join(tmpdir(), "jessie-entry-navigation-")); await chmod(directory, 0o700);
   const key = join(directory, "key.pem"), cert = join(directory, "cert.pem");
   let server;
@@ -56,7 +56,7 @@ async function fixture() {
       response.end(session ? page ? '<!doctype html><title>Synthetic messages</title><h1 id="synthetic-messages">Conversation de test</h1>' : '{"enabled":true}' : '{"error":"authentication_required"}');
       return true;
     };
-    app = createAppServer({ authHandler, accessHandler: createAccessHandler(access, { origin }), chatHandler,
+    app = createAppServer({ admission, authHandler, accessHandler: createAccessHandler(access, { origin }), chatHandler,
       entryHandler: createEntryHandler({ clientSession, adminSession, chatEnabled: true, deviceTransition: true }) });
     return { origin, requests, async close() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await rm(directory, { recursive: true, force: true }); } };
   } catch (error) {
@@ -155,6 +155,28 @@ test("real Chrome: client and MFA administrator sign-in preserve the exact notif
         assert.equal(requests.some(item => item.path.startsWith("/connect-device")), false);
         assert.equal(requests.filter(item => item.path === (role === "admin" ? "/api/auth/login" : "/api/access/login") && item.method === "POST").length, 1);
         if (role === "admin") assert.equal(requests.some(item => item.path === "/admin"), false);
+      } finally { await page.close(); }
+    }
+  } finally { try { await source.close(); } finally { await driver?.close(); } }
+});
+
+test("real Chrome: a 429 retry reloads the document with the exact notification fragment", { timeout: 90000 }, async () => {
+  const source = await fixture({ enter() { throw Object.assign(new Error("limited"), { code: "REQUEST_BUSY", retryAfter: 1 }); } });
+  let driver;
+  try {
+    driver = await startWebDriver();
+    for (const route of ["/messages", "/admin/messages"]) {
+      const page = await driver.browser({ origin: source.origin, acceptInsecureCerts: true, width: 375 });
+      try {
+        const path = route + "#notification=" + reference;
+        const hits = () => source.requests.filter(request => request.path === route).length;
+        await page.navigate(path);
+        await waitUntil(() => page.execute("return document.getElementById('retry-page')?.hash === location.hash && location.hash !== ''"), "retry link");
+        assert.equal(hits(), 1);
+        await page.click("#retry-page");
+        await waitUntil(async () => hits() === 2, "one fresh navigation");
+        await waitUntil(() => page.execute("return location.pathname + location.hash === arguments[0] && !!document.getElementById('retry-page')", path), "fragment retained");
+        assert.equal(hits(), 2);
       } finally { await page.close(); }
     }
   } finally { try { await source.close(); } finally { await driver?.close(); } }

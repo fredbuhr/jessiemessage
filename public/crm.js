@@ -29,7 +29,7 @@ export function createCrmUI(adapter) {
   // consume unread messages. Detail tickets have their own target and epochs.
   const profileState = { selected: null, selectionEpoch: 0, detailEpoch: 0, drafts: state.drafts };
   let life = 0; let loading = false; let pageRequest = 0; let pageAfter = null; let pageBack = []; let pageNumber = 1;
-  let debounce = null; let detailBusy = false; let detailRequest = 0; let profileOpen = false; let managerBusy = false;
+  let debounce = null, refreshTimer = null; let detailBusy = false; let detailRequest = 0; let profileOpen = false; let managerBusy = false;
   let profileReturnFocus = null; let labelsReturnFocus = null; let suspended = false; let deletedCandidate = null;
   let labelsRequest = 0; let managerOpening = 0; let cleared = false;
   let inboxAbort = null;
@@ -159,6 +159,7 @@ export function createCrmUI(adapter) {
   function currentFilters() { return { q: search.value, tagId: tagFilter.value, groupId: groupFilter.value, access: accessFilter.value, unread: unreadFilter.checked, reply: adapter.repliesEnabled === true && replyFilter.checked, reminder: reminderFilter.value }; }
   async function applyFilters() {
     clearTimeout(debounce); if (!setFilters(state, currentFilters())) return;
+    clearTimeout(refreshTimer);
     inboxAbort?.abort();
     pageRequest += 1; loading = false; pageAfter = null; pageBack = []; pageNumber = 1; publish();
     await loadInbox();
@@ -234,10 +235,14 @@ export function createCrmUI(adapter) {
   }
   function syncDraft() {
     const draft = state.drafts.get(profileState.selected); if (!profileOpen || !draft || detailBusy) return;
-    let timestamp; try { timestamp = reminder.value === localDateTime(draft.reminderAt) ? draft.reminderAt : reminderTimestamp(reminder.value); } catch { status(profileStatus, "Vérifie la date du rappel.", true); return; }
+    let timestamp = draft.reminderAt, valid = true;
+    try { if (reminder.value !== localDateTime(timestamp)) timestamp = reminderTimestamp(reminder.value); }
+    catch { valid = false; }
     changeDraft(draft, { nickname: nickname.value, notes: notes.value, reminderAt: timestamp, labelIds: [...memberships.querySelectorAll("input:checked")].map((checkbox) => checkbox.value) });
     ui.text(notesCount, "{count} / 8 000", { count: ui.numberParam(notes.value.length) });
+    if (!valid) { status(profileStatus, "Vérifie la date du rappel.", true); return false; }
     if (!draft.conflict) status(profileStatus, "Modifications non enregistrées.");
+    return true;
   }
   for (const element of [nickname, notes, reminder]) element.addEventListener("input", syncDraft);
   function renderConflict(draft) {
@@ -332,7 +337,8 @@ export function createCrmUI(adapter) {
   profileForm.addEventListener("submit", (event) => { event.preventDefault(); void saveProfile(); });
   async function saveProfile(overwrite = false) {
     const draft = state.drafts.get(profileState.selected); if (!profileOpen || !draft || detailBusy || (draft.conflict && !overwrite)) return;
-    syncDraft(); if (!reminder.checkValidity() || draft.labelIds.length > 32) { status(profileStatus, "Vérifie le rappel et sélectionne 32 étiquettes maximum.", true); return; }
+    if (!syncDraft()) return;
+    if (!reminder.checkValidity() || draft.labelIds.length > 32) { status(profileStatus, "Vérifie le rappel et sélectionne 32 étiquettes maximum.", true); return; }
     const ticket = detailTicket(profileState); const body = saveBody(draft, { overwrite }); detailRequest += 1;
     detailBusy = true; profileFields.disabled = true; for (const control of conflict.querySelectorAll("button")) control.disabled = true; status(profileStatus, "Enregistrement…");
     try {
@@ -426,7 +432,7 @@ export function createCrmUI(adapter) {
   });
   function clear() {
     if (cleared) return; cleared = true; suspended = true;
-    life += 1; pageRequest += 1; inboxAbort?.abort(); inboxAbort = null; clearTimeout(debounce); loading = false; detailBusy = false; managerBusy = false; pageAfter = null; pageBack = []; pageNumber = 1;
+    life += 1; pageRequest += 1; inboxAbort?.abort(); inboxAbort = null; clearTimeout(debounce); clearTimeout(refreshTimer); loading = false; detailBusy = false; managerBusy = false; pageAfter = null; pageBack = []; pageNumber = 1;
     closeProfile(false); closeManager(false); clearCrmState(state); renameDrafts.clear(); labelConflicts.clear();
     createName.value = ""; search.value = ""; replace(tagFilter); replace(groupFilter); replace(labelList); status(managerStatus, ""); status(filterStatus, "");
     for (const element of owned) { ui.forget(element); element.remove(); }
@@ -449,11 +455,14 @@ export function createCrmUI(adapter) {
     updateConversation(conversation) {
       const previous = state.contacts.get(conversation.id); if (!updateContact(state, conversation)) return;
       publish();
-      if (state.filters.unread && previous.unreadCount !== conversation.unreadCount || state.filters.reply) { clearTimeout(debounce); debounce = setTimeout(() => { void loadInbox(false, true); }, 500); }
+      const replyChanged = previous.reply?.needed !== conversation.reply?.needed || previous.reply?.version !== conversation.reply?.version;
+      if (state.filters.unread && previous.unreadCount !== conversation.unreadCount || state.filters.reply && replyChanged) {
+        clearTimeout(refreshTimer); refreshTimer = setTimeout(() => { void loadInbox(false, true); }, 500);
+      }
     },
     displayName: contactName,
     clear,
-    suspend() { if (cleared) return; suspended = true; life += 1; pageRequest += 1; inboxAbort?.abort(); inboxAbort = null; loading = false; detailRequest += 1; detailBusy = false; managerBusy = false; clearTimeout(debounce); closeProfile(false); closeManager(false); },
+    suspend() { if (cleared) return; suspended = true; life += 1; pageRequest += 1; inboxAbort?.abort(); inboxAbort = null; loading = false; detailRequest += 1; detailBusy = false; managerBusy = false; clearTimeout(debounce); clearTimeout(refreshTimer); closeProfile(false); closeManager(false); },
     async resume() { if (cleared) return; suspended = false; if (state.selected) ficheButton.hidden = false; await loadInbox(false, true); }
   };
 }
