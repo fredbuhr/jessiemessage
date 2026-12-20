@@ -4,7 +4,7 @@ Révisé le 23 octobre 2026 après l’[audit final de l’ensemble de l’appli
 
 ## Correctif 1.16.1 — mise en service
 
-1. Préparer la [version publiée](https://github.com/fredbuhr/jessiemessage/releases/tag/v1.16.1) sur le service Node.js 239143 avec le bloc unique de [REPRISE](REPRISE.md). Attendre le reçu de préparation et de contrôle local pour `d8ae2142ac750f9bf830e23f409587140fce1614`. En cas de réponse manquante, inspecter l’état avant toute autre action.
+1. Préparer la [version publiée](https://github.com/fredbuhr/jessiemessage/releases/tag/v1.16.1) sur le service Node.js 239143 avec le bloc du 20 décembre de [REPRISE](REPRISE.md#prochaine-action-chez-infomaniak), actualisé après la reprise du stockage. Attendre la ligne finale `PREPARATION_1161_CHECK_OK` pour `d8ae2142ac750f9bf830e23f409587140fce1614` avec deux attestations vérifiées et aucune fermeture en attente. En cas de réponse manquante, inspecter l’état avant toute autre action.
 2. Vérifier les lanceurs, conserver les réglages 1.16.0 pour le repli puis activer le commit publié. Confirmer le démarrage, la version, le commit, Node, les deux domaines et leur disponibilité. Pendant l’utilisation habituelle, vérifier les envois, les photos, le rechargement et les refus agrégés.
 3. Une fois le démarrage réel confirmé, qualifier et enregistrer les seules métadonnées de la livraison sans nouveau redémarrage. Vérifier le reçu et actualiser les preuves.
 
