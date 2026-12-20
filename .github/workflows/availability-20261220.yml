@@ -19,10 +19,17 @@ jobs:
           from datetime import datetime, timezone
           from urllib.parse import urlsplit
 
-          # Public home page digest from the hosted 1.16.0 receipt.
-          HOME = "71b70b89c4266bcf837f6bfc8b97e97762e773d0fa8be15b3483868fba88fe46"
-          HOSTS = ("jessiemessage.com", "recette.jessiemessage.com")
-          ROUTES = {"/": None, "/api/health": "ok", "/api/ready": "ready"}
+          # Both tags serve access.html on the main domain and index.html on the legacy domain.
+          HOME = {
+              "jessiemessage.com": "71b70b89c4266bcf837f6bfc8b97e97762e773d0fa8be15b3483868fba88fe46",
+              "recette.jessiemessage.com": "f66af81b9c69d01386a86e3195aff5cf791d120bae63112c1b3dc24d51d55e9f",
+          }
+          # The anonymous static file distinguishes the two clients, not the server process.
+          CLIENTS = {
+              "0455e2ee0208e6e06778524591b46b72345143bf1af1f76c706844258563c725": "1.16.0",
+              "1489353c78a6dc24eef8a5b7b66bb73a26b86bd8a2cbac754bd73efcc970ac62": "1.16.1",
+          }
+          ROUTES = {"/": None, "/api/health": "ok", "/api/ready": "ready", "/notification-link.js": "asset"}
           tls = ssl.create_default_context()
 
           def observe(host, path, expected):
@@ -32,7 +39,8 @@ jobs:
                   conn.connect()
                   row["tls"] = "verified"
                   row["validUntil"] = int(ssl.cert_time_to_seconds(conn.sock.getpeercert()["notAfter"]))
-                  conn.request("GET", path, headers={"Accept": "application/json" if expected else "text/html",
+                  accept = {None: "text/html", "asset": "text/javascript"}.get(expected, "application/json")
+                  conn.request("GET", path, headers={"Accept": accept,
                                                     "Cache-Control":"no-cache", "Connection":"close"})
                   resp = conn.getresponse()
                   row["http"] = resp.status
@@ -43,11 +51,14 @@ jobs:
                   else:
                       raw = resp.read(32769)
                       kind = resp.headers.get_content_type()
-                      row["content"] = kind if kind in ("application/json","text/html","text/plain") else "other"
+                      row["content"] = kind if kind in ("application/json","text/html","text/plain","text/javascript") else "other"
                       if kind == "text/html":
                           row["maintenance"] = b"maintenance" in raw.lower()
                       if expected is None:
-                          row["ok"] = resp.status == 200 and kind == "text/html" and hashlib.sha256(raw).hexdigest() == HOME
+                          row["ok"] = resp.status == 200 and kind == "text/html" and hashlib.sha256(raw).hexdigest() == HOME[host]
+                      elif expected == "asset":
+                          row["assetRelease"] = CLIENTS.get(hashlib.sha256(raw).hexdigest(), "unknown")
+                          row["ok"] = resp.status == 200 and kind == "text/javascript" and row["assetRelease"] != "unknown"
                       elif resp.status == 200 and kind == "application/json" and len(raw) <= 1024:
                           row["ok"] = json.loads(raw) == {"status":expected}
               except socket.gaierror as e:
@@ -63,10 +74,14 @@ jobs:
               return row
 
           healthy = True
-          for host in HOSTS:
+          releases = set()
+          for host in HOME:
               for path, expected in ROUTES.items():
                   item = observe(host, path, expected)
                   print(json.dumps(item, separators=(",",":")), flush=True)
                   healthy = healthy and item["ok"]
+                  if expected == "asset":
+                      releases.add(item.get("assetRelease"))
+          healthy = healthy and len(releases) == 1
           raise SystemExit(0 if healthy else 1)
           PY
