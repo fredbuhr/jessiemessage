@@ -1,0 +1,72 @@
+name: Check JessieMessage public availability
+on:
+  push:
+    branches: ["ops/availability-20261220"]
+    paths: [".github/workflows/availability-20261220.yml"]
+
+permissions: {}
+
+jobs:
+  availability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check both public origins without cookies or redirects
+        shell: bash
+        run: |
+          python3 -IB - <<'PY'
+          import hashlib, http.client, json, socket, ssl
+          from datetime import datetime, timezone
+          from urllib.parse import urlsplit
+
+          # Public home page digest from the hosted 1.16.0 receipt.
+          HOME = "71b70b89c4266bcf837f6bfc8b97e97762e773d0fa8be15b3483868fba88fe46"
+          HOSTS = ("jessiemessage.com", "recette.jessiemessage.com")
+          ROUTES = {"/": None, "/api/health": "ok", "/api/ready": "ready"}
+          tls = ssl.create_default_context()
+
+          def observe(host, path, expected):
+              row = dict(host=host, path=path, time=datetime.now(timezone.utc).isoformat(), ok=False)
+              conn = http.client.HTTPSConnection(host, timeout=6, context=tls)
+              try:
+                  conn.connect()
+                  row["tls"] = "verified"
+                  row["validUntil"] = int(ssl.cert_time_to_seconds(conn.sock.getpeercert()["notAfter"]))
+                  conn.request("GET", path, headers={"Accept": "application/json" if expected else "text/html",
+                                                    "Cache-Control":"no-cache", "Connection":"close"})
+                  resp = conn.getresponse()
+                  row["http"] = resp.status
+                  if 300 <= resp.status < 400:
+                      target = urlsplit(resp.getheader("Location", ""))
+                      row["redirect"] = "same" if target.hostname in (None,host) else "other"
+                      row["toMaintenance"] = "maintenance" in target.path.lower()
+                  else:
+                      raw = resp.read(32769)
+                      kind = resp.headers.get_content_type()
+                      row["content"] = kind if kind in ("application/json","text/html","text/plain") else "other"
+                      if kind == "text/html":
+                          row["maintenance"] = b"maintenance" in raw.lower()
+                      if expected is None:
+                          row["ok"] = resp.status == 200 and kind == "text/html" and hashlib.sha256(raw).hexdigest() == HOME
+                      elif resp.status == 200 and kind == "application/json" and len(raw) <= 1024:
+                          row["ok"] = json.loads(raw) == {"status":expected}
+              except socket.gaierror as e:
+                  row.update(error="dns", code=e.errno)
+              except ssl.SSLCertVerificationError as e:
+                  row.update(error="certificate", code=e.verify_code)
+              except ssl.SSLError as e:
+                  row.update(error="tls", code=e.errno)
+              except (OSError, ValueError, http.client.HTTPException) as e:
+                  row.update(error=type(e).__name__, code=getattr(e,"errno",None))
+              finally:
+                  conn.close()
+              return row
+
+          healthy = True
+          for host in HOSTS:
+              for path, expected in ROUTES.items():
+                  item = observe(host, path, expected)
+                  print(json.dumps(item, separators=(",",":")), flush=True)
+                  healthy = healthy and item["ok"]
+          raise SystemExit(0 if healthy else 1)
+          PY
