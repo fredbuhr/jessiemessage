@@ -1,0 +1,38 @@
+name: Rehearse interrupted storage recovery on 1.16.1 fixtures
+on:
+  push:
+    branches: ["study/resilience-1161-20261220"]
+    paths:
+      - ".github/workflows/resilience-rehearsal-1161.yml"
+      - "ops/study-interruption1161.mjs"
+permissions:
+  contents: read
+jobs:
+  temporary-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24.22.1"
+          package-manager-cache: false
+      - name: Prepare the unmodified tagged application
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          git cat-file -e ba4f9d9384252b192a1a33b10b96476f2d891293:ops/recover-storage1160.mjs
+          node --version
+          node --check ops/study-interruption1161.mjs
+          sha256sum ops/study-interruption1161.mjs
+          git worktree add --detach "$RUNNER_TEMP/study-app-1161" d8ae2142ac750f9bf830e23f409587140fce1614
+          chmod 700 "$RUNNER_TEMP/study-app-1161"
+          cd "$RUNNER_TEMP/study-app-1161"
+          test "$(git rev-parse 'HEAD^{tree}')" = "61486a65712ce84248a86837c54602d1bc03d8d5"
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run isolated storage tests with synthetic configuration and database
+        run: |
+          TMPDIR="$RUNNER_TEMP" node ops/study-interruption1161.mjs
+          git -C "$RUNNER_TEMP/study-app-1161" diff --exit-code
