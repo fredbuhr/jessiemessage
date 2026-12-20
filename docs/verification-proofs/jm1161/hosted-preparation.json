@@ -1,0 +1,35 @@
+{
+  "format": "jessiemessage-1161-hosted-preparation-observation",
+  "authority": "User-provided final receipt, 20 December 2026. No direct access to private files or to the Manager. Exact hosted execution time unknown.",
+  "operator": {
+    "source": "e595436e6ee341fa526a00475a8d4dd48b67437e",
+    "tree": "79c0f9fb7089ef4ce0c1cabc73a1ebb17594614d",
+    "scriptSha256": "4ccbd26137ff27bd9e261b127681e821e6dc3bd4c8e4be7b21ef2888b63b168c",
+    "qualificationRun": 50630916852
+  },
+  "result": {
+    "status": "PREPARATION_1161_CHECK_OK",
+    "source": "d8ae2142ac750f9bf830e23f409587140fce1614",
+    "tree": "61486a65712ce84248a86837c54602d1bc03d8d5",
+    "node": "v24.22.1",
+    "receiptSha256": "15485417b3da54ea9640af0151db82d4a78c601fd135645c373a4f588cfe4e87",
+    "checkSha256": "6aac70a7b9626362009117094981574277cdbb8f3bde674096b067f5518b8712",
+    "launcherSha256": "81ddf849c154009f7a6fb4b2b9670a801c8c19cb02117d40efb9a316b1052863",
+    "checkLauncherSha256": "10d459dedbfad07263a8a83e6290a03c1de0e5575a0e59d5c40570819d9c6606",
+    "bindingsVerified": 2,
+    "pendingClosures": false,
+    "started": false,
+    "erased": false
+  },
+  "verification": {
+    "stagingReceiptBytes": 4465,
+    "canonicalStagingSha256": "15485417b3da54ea9640af0151db82d4a78c601fd135645c373a4f588cfe4e87",
+    "stagingReconstructedUsingReportedLauncherHashes": true,
+    "localPrecheckReconstructed": true,
+    "precheckSha256": "6aac70a7b9626362009117094981574277cdbb8f3bde674096b067f5518b8712",
+    "privateLaunchersVerifiedByPinnedOperator": true,
+    "independentReadOfPrivateLaunchers": false,
+    "managerSettingsObserved": false
+  },
+  "next": "Confirm the existing commands, set both version 1.16.1 commands and verify the actual startup. Do not repeat staging."
+}
