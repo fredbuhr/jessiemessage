@@ -1,0 +1,135 @@
+{
+  "format": "jessiemessage-1161-hosted-metadata-observation",
+  "authority": "User-provided SSH receipt on 20 December 2026. The operator read back the private checkpoint on the host. Its bytes and the exact write time are not available here.",
+  "operator": "7b548182750a14c9fc474fc6245e05e450021e79",
+  "operatorTree": "66c349b8703631a485fe5d27f5d023859d3ad8e4",
+  "operatorSha256": "1856824b60d96f9579a4830072c0fbbb3512ca49b235ba5fb7a62ad49f3991a7",
+  "qualification": 50636016106,
+  "result": {
+    "status": "release1161_metadata_recorded",
+    "version": "1.16.1",
+    "source": "d8ae2142ac750f9bf830e23f409587140fce1614",
+    "tree": "61486a65712ce84248a86837c54602d1bc03d8d5",
+    "metadataOnly": true,
+    "noRestart": true,
+    "schemaMigrations": 38,
+    "applicationTables": 37,
+    "release": {
+      "version": "1.16.1",
+      "commit": "d8ae2142ac750f9bf830e23f409587140fce1614",
+      "nodeVersion": "v24.22.1",
+      "startedAt": 1797775694783
+    },
+    "publicReady": true,
+    "rollbackRelease": null,
+    "rollbackAfterMigrationQualified": false,
+    "rollbackQualificationScope": "historical_sql38_precheck_only_not_remount_qualified",
+    "publicProfileDowngradeQualified": false,
+    "restart184Allowed": false,
+    "restart172Allowed": false,
+    "historicalRelease1160Preserved": true,
+    "historicalRelease1151Preserved": true,
+    "historicalRelease1150Preserved": true,
+    "historicalRelease1141Preserved": true,
+    "historicalRelease1140Preserved": true,
+    "historicalRelease1130Preserved": true,
+    "historicalRelease1112Preserved": true,
+    "historicalRelease1111Preserved": true,
+    "historicalRelease1110Preserved": true,
+    "historicalRelease1101Preserved": true,
+    "historicalRelease1100Preserved": true,
+    "historicalRelease190Preserved": true,
+    "historicalRelease184Preserved": true,
+    "priorHostedStaging1160Preserved": true,
+    "priorMetadataRelease": "1.16.0",
+    "priorActivePreserved": true,
+    "otherBlocksPreserved": true,
+    "startupRecordSha256": "7bc2f32827ead3539bd8620053b3f1f18e27f876da580dc713f057ac1586f0ff",
+    "precheckSha256": "6aac70a7b9626362009117094981574277cdbb8f3bde674096b067f5518b8712",
+    "bindingsVerified": 2,
+    "checkpointSha256": "4b2251f023d80e1626f1f6a0f16400d8d13e8cbecfe8f30777ea313591b9bc95"
+  },
+  "verification": {
+    "startedAtParis": "2026-12-20T15:08:14.783+01:00",
+    "canonicalStartupRecordSha256": "7bc2f32827ead3539bd8620053b3f1f18e27f876da580dc713f057ac1586f0ff",
+    "priorCheckpointSha256": "3ca2fd917cac8be4ef980d982e5905c09f2a4ac8c1763b5ff5587f6bea0881cb",
+    "precheckMatchesPreparation": true,
+    "checkpointSha256Source": "hosted operator receipt",
+    "privateCheckpointReadIndependently": false
+  },
+  "publicReadyAfterRecord": {
+    "run": 50631794873,
+    "attempt": 3,
+    "job": 156250354834,
+    "commit": "01b1af13a143dbdd361d46f16f58f90bac3c986a",
+    "tree": "5dc84a7ca4d86cb90e591c15cc2d477b1fbb0282",
+    "checks": [
+      {
+        "host": "jessiemessage.com",
+        "path": "/",
+        "time": "2026-12-20T14:29:41.263811+00:00",
+        "ok": true,
+        "http": 200,
+        "tls": "verified"
+      },
+      {
+        "host": "jessiemessage.com",
+        "path": "/api/health",
+        "time": "2026-12-20T14:29:41.713556+00:00",
+        "ok": true,
+        "http": 200,
+        "tls": "verified"
+      },
+      {
+        "host": "jessiemessage.com",
+        "path": "/api/ready",
+        "time": "2026-12-20T14:29:42.018989+00:00",
+        "ok": true,
+        "http": 200,
+        "tls": "verified"
+      },
+      {
+        "host": "jessiemessage.com",
+        "path": "/notification-link.js",
+        "time": "2026-12-20T14:29:42.319504+00:00",
+        "ok": true,
+        "http": 200,
+        "tls": "verified",
+        "assetRelease": "1.16.1"
+      },
+      {
+        "host": "recette.jessiemessage.com",
+        "path": "/",
+        "time": "2026-12-20T14:29:42.616845+00:00",
+        "ok": true,
+        "http": 200,
+        "tls": "verified"
+      },
+      {
+        "host": "recette.jessiemessage.com",
+        "path": "/api/health",
+        "time": "2026-12-20T14:29:43.064941+00:00",
+        "ok": true,
+        "http": 200,
+        "tls": "verified"
+      },
+      {
+        "host": "recette.jessiemessage.com",
+        "path": "/api/ready",
+        "time": "2026-12-20T14:29:43.369475+00:00",
+        "ok": true,
+        "http": 200,
+        "tls": "verified"
+      },
+      {
+        "host": "recette.jessiemessage.com",
+        "path": "/notification-link.js",
+        "time": "2026-12-20T14:29:43.665280+00:00",
+        "ok": true,
+        "http": 200,
+        "tls": "verified",
+        "assetRelease": "1.16.1"
+      }
+    ]
+  }
+}

@@ -2,11 +2,11 @@
 
 ## Correctif 1.16.1 en production — 20 décembre 2026
 
-**Production confirmée** · Le [relevé d’administration](verification-proofs/jm1161/hosted-startup.json) transmis par l’utilisateur indique la **1.16.1**, commit `d8ae2142ac750f9bf830e23f409587140fce1614`, Node **v24.22.1**, démarrage le **20 décembre à 15 h 08 min 14 s (Paris)**, signal disponible. Les deux domaines partagent toujours le service Node.js 239143 et sa base. L’enregistrement dans le fichier privé de suivi reste à confirmer. Ne pas rejouer la préparation ni redémarrer.
+**Livraison terminée** · La **1.16.1** est active sur les deux domaines. Le [relevé d’administration](verification-proofs/jm1161/hosted-startup.json) et le [reçu final](verification-proofs/jm1161/hosted-metadata.json) concordent sur le commit `d8ae2142ac750f9bf830e23f409587140fce1614`, Node **v24.22.1** et le démarrage du 20 décembre à **15 h 08 min 14 s** (Paris). Le journal vérifié par le script précise **15:08:14,783**. Le service Node.js 239143 et sa base restent communs aux deux domaines. Les métadonnées ont été enregistrées. Aucune commande à rejouer ni redémarrage à effectuer pour cette livraison.
 
 **Stockage** · Après le changement d’identifiant du périphérique, les répertoires photo et vidéo conservaient leurs inodes. Le reçu `REPRISE_1160_OK` confirme la vérification de l’inventaire et le remplacement des deux attestations avec conservation des originaux. Le contrôle local a réussi. Le script n’a modifié ni SQL ni les médias et n’a pas lancé le service. Ne pas le rejouer. [Qualification du 20 décembre à 14 h 08, Paris](https://github.com/fredbuhr/jessiemessage/actions/runs/50629211260) sur `ops/recover-storage-20261220`, [ba4f9d93](https://github.com/fredbuhr/jessiemessage/commit/ba4f9d9384252b192a1a33b10b96476f2d891293), arbre `18bd1143485a3eb73bdb6171ae349efdf86db449`. La raison du changement d’identifiant reste inconnue. La reprise ne prévient pas un nouveau changement.
 
-**Disponibilité à 15 h 10 (Paris)** · [Huit vérifications réussies](https://github.com/fredbuhr/jessiemessage/actions/runs/50631794873/job/156243829716) après activation sur `ops/availability-20261220`, révision [01b1af13](https://github.com/fredbuhr/jessiemessage/commit/01b1af13a143dbdd361d46f16f58f90bac3c986a), arbre `5dc84a7ca4d86cb90e591c15cc2d477b1fbb0282`. Les deux domaines servent leur page d’accueil respective, répondent `ok` et `ready` aux contrôles de santé et de disponibilité et fournissent le fichier public `/notification-link.js` de la 1.16.1. Le [contrôle de 14 h 33](https://github.com/fredbuhr/jessiemessage/actions/runs/50631794873/job/156232024484) identifiait le fichier de la 1.16.0 avant la mise à jour. Aucun essai de messagerie avec des comptes réels.
+**Disponibilité** · Huit contrôles sur huit réussis [après activation à 15 h 10](https://github.com/fredbuhr/jessiemessage/actions/runs/50631794873/job/156243829716) puis [après enregistrement à 15 h 29](https://github.com/fredbuhr/jessiemessage/actions/runs/50631794873/job/156250354834) (Paris) sur `ops/availability-20261220`, révision [01b1af13](https://github.com/fredbuhr/jessiemessage/commit/01b1af13a143dbdd361d46f16f58f90bac3c986a), arbre `5dc84a7ca4d86cb90e591c15cc2d477b1fbb0282`. Les deux domaines servent leur page d’accueil respective, répondent `ok` et `ready` aux contrôles de santé et de disponibilité et fournissent le fichier public `/notification-link.js` de la 1.16.1. Le [contrôle de 14 h 33](https://github.com/fredbuhr/jessiemessage/actions/runs/50631794873/job/156232024484) identifiait le fichier de la 1.16.0 avant la mise à jour. Aucun essai de messagerie avec des comptes réels.
 
 **Version publiée** · [v1.16.1](https://github.com/fredbuhr/jessiemessage/releases/tag/v1.16.1), publication GitHub 479984499 à 02 h 12 min 51 s (Paris), vérifiée comme dernière version. Le tag et la publication ciblent [d8ae2142ac750f9bf830e23f409587140fce1614](https://github.com/fredbuhr/jessiemessage/commit/d8ae2142ac750f9bf830e23f409587140fce1614), arbre `61486a65712ce84248a86837c54602d1bc03d8d5`. Le tag et la publication 1.16.0 sont conservés. Une mise à jour des preuves sur main ne change pas la révision à installer.
 
@@ -20,27 +20,13 @@
 
 [Qualification du 20 décembre à 14 h 25, Paris](https://github.com/fredbuhr/jessiemessage/actions/runs/50630916852) sur `ops/preflight-remount-20261220`, [e595436e](https://github.com/fredbuhr/jessiemessage/commit/e595436e6ee341fa526a00475a8d4dd48b67437e), arbre `79c0f9fb7089ef4ce0c1cabc73a1ebb17594614d`. Les douze tests sur dépôts fictifs ont réussi. Cette révision prend en compte les nouvelles attestations de stockage.
 
-### Prochaine action chez Infomaniak
+### Enregistrement terminé le 20 décembre
 
-**Enregistrement des métadonnées uniquement** · [19 tests sur 19 réussis](https://github.com/fredbuhr/jessiemessage/actions/runs/50636016106/job/156245314226) le 20 décembre à 15 h 14 (Paris) sur données fictives. Branche `ops/record-v1.16.1`, révision [7b548182](https://github.com/fredbuhr/jessiemessage/commit/7b548182750a14c9fc474fc6245e05e450021e79), arbre `66c349b8703631a485fe5d27f5d023859d3ad8e4`. [Contrôle des sources](verification-proofs/jm1161/writer-native.json). La qualification n’a rien écrit sur l’hébergement.
+**Qualification du script** · [19 tests sur 19 réussis](https://github.com/fredbuhr/jessiemessage/actions/runs/50636016106/job/156245314226) le 20 décembre à 15 h 14 (Paris) sur données fictives. Branche `ops/record-v1.16.1`, révision [7b548182](https://github.com/fredbuhr/jessiemessage/commit/7b548182750a14c9fc474fc6245e05e450021e79), arbre `66c349b8703631a485fe5d27f5d023859d3ad8e4`. [Contrôle des sources](verification-proofs/jm1161/writer-native.json). La qualification n’a rien écrit sur l’hébergement.
 
-Dans le [terminal SSH Node.js](https://manager.infomaniak.com/v3/hosting/1446368/hosting/812119/ssh-terminal/Node.js/terminal), exécuter ce bloc **une seule fois** si le démarrage observé est toujours celui du 20 décembre à 15 h 08 min 14 s. Le script lit les millisecondes de l’unique démarrage dans le journal privé et vérifie leur stabilité avant écriture. Il contrôle les sources, les lanceurs, la publication, les dépendances, le stockage et les deux domaines. Il préserve les anciens enregistrements et ne modifie que le suivi privé, sans intervention sur le service, la base ou les médias.
+Le [reçu final transmis par l’utilisateur](verification-proofs/jm1161/hosted-metadata.json) confirme `release1161_metadata_recorded`, `metadataOnly:true`, `noRestart:true`, `publicReady:true` et deux attestations de stockage vérifiées. Le script a relu le fichier privé après écriture et rapporte l’empreinte SHA-256 `4b2251f023d80e1626f1f6a0f16400d8d13e8cbecfe8f30777ea313591b9bc95`. L’empreinte du démarrage recalculée à partir du reçu correspond à celle du script. Le résultat du contrôle local concorde avec celui de la préparation. Les octets du fichier privé ne sont pas accessibles ici.
 
-```bash
-env -i PATH=/usr/bin:/bin python3 -IB - <<'JM_RECORD1161'
-import hashlib, urllib.request
-url = "https://raw.githubusercontent.com/fredbuhr/jessiemessage/7b548182750a14c9fc474fc6245e05e450021e79/ops/record-release1161.py"
-with urllib.request.urlopen(url, timeout=30) as r:
-    if r.status != 200 or r.url != url:
-        raise SystemExit("STOP_URL")
-    code = r.read(38871)
-if len(code) != 38870 or hashlib.sha256(code).hexdigest() != "1856824b60d96f9579a4830072c0fbbb3512ca49b235ba5fb7a62ad49f3991a7":
-    raise SystemExit("STOP_EMPREINTE")
-exec(compile(code, "<record-release1161>", "exec"), {"__name__": "__main__"})
-JM_RECORD1161
-```
-
-Attendre le reçu `release1161_metadata_recorded` avec `metadataOnly`, `noRestart` et `publicReady` à vrai, puis vérifier l’empreinte du fichier, l’heure et les deux domaines. Si le reçu manque ou indique un refus, examiner l’état en lecture seule avant de poursuivre. Ne pas rejouer la commande pour découvrir son résultat. [Étapes restantes](PLAN-IMPLEMENTATION.md)
+L’état actif précédent, les 13 versions historiques et les autres sections sont conservés selon le reçu. Aucun retour arrière n’a été effectué ni qualifié sur ce montage. Les [observations en usage réel](PLAN-IMPLEMENTATION.md#suivi-après-la-livraison-1161) et le risque lié à un nouveau changement de périphérique restent distincts de la livraison.
 
 ### Résultats sur données fictives
 

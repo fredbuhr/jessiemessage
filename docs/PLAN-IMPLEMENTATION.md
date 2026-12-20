@@ -2,10 +2,10 @@
 
 Révisé le 23 octobre 2026 après l’[audit final de l’ensemble de l’application](AUDIT-FINAL-20261022.md), en conservant la décision de simplifier son périmètre. Le précédent décompte de huit résultats concernait seulement la vidéo et sa qualification ; il ne mesurait pas toutes les fonctions encore absentes. Il est remplacé par le présent plan. Le [bilan initial](BILAN-GLOBAL-20261022.md) conserve l’état de sa livraison180 ; les correctifs182 et les contrôles restants sont décrits ci-dessous. [REPRISE](REPRISE.md) reste l’unique référence de production et des commandes opérateur.
 
-## Correctif 1.16.1 — enregistrement de la mise en production
+## Suivi après la livraison 1.16.1
 
-1. [Enregistrer les métadonnées](REPRISE.md#prochaine-action-chez-infomaniak) du démarrage confirmé le 20 décembre à 15 h 08 min 14 s (Paris), sans nouvelle activation. Vérifier le reçu et la disponibilité des deux domaines puis actualiser les preuves. En cas de retour incertain, examiner l’état existant avant toute nouvelle opération.
-2. Pendant l’utilisation habituelle, vérifier les envois, l’affichage des photos, le rechargement et les refus agrégés.
+- En utilisation habituelle, vérifier les envois, l’affichage des photos et le rechargement. En cas d’incident, comparer l’heure du problème avec les relevés des refus de requêtes. Les [contrôles publics de la livraison](REPRISE.md#enregistrement-terminé-le-20-décembre) couvrent la disponibilité des deux domaines.
+- Traiter séparément le risque de nouveau changement d’identifiant du périphérique de stockage. Le comportement en cas de nouveau montage reste à évaluer sur des données fictives en préservant les contrôles d’identité des répertoires photo et vidéo.
 
 ## Incident d’accès du 9 novembre et évolution 1.16.0
 
