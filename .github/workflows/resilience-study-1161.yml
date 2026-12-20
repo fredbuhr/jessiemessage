@@ -1,0 +1,51 @@
+name: JessieMessage 1.16.1 resilience study
+on:
+  push:
+    branches: ["study/resilience-1161-20261220"]
+    paths:
+      - ".github/workflows/resilience-study-1161.yml"
+      - "ops/study-resilience1161.mjs"
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24.22.1"
+          package-manager-cache: false
+      - name: Confirm trees from v1.16.1 and install only locked packages
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          node --version
+          test "$(git rev-parse HEAD:db)" = "9478f3353620d4020b00b91bb5e5e265742e67e7"
+          test "$(git rev-parse HEAD:package-lock.json)" = "c0bda8d991e5bbb94c7bdce6b83d3fec85c322b0"
+          test "$(git rev-parse HEAD:package.json)" = "e795683fec553ac19ef508d6d66c7241b6c5c8f9"
+          test "$(git rev-parse HEAD:public)" = "4b784d3bea40f9a5c319fd3504de71f15421c080"
+          test "$(git rev-parse HEAD:scripts)" = "f47f42c3a5a2739a769fcd6f08336dbf317bae42"
+          test "$(git rev-parse HEAD:server)" = "b77a191f721ee3b5a485563d436e1f3501bbeaaf"
+          test "$(git rev-parse HEAD:tests)" = "5fbe5170a0f1aa2b1ef083454c3f5b235fe0ee6e"
+          sha256sum ops/study-resilience1161.mjs
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Characterize failures without real accounts or hosting data
+        run: node --test ops/study-resilience1161.mjs
+      - name: Exercise storage, availability, HTTP and message handling
+        run: |
+          node --test --test-concurrency=2 \
+            tests/storage-root-binding.test.mjs \
+            tests/media-storage-identity.test.mjs \
+            tests/media-storage-dirfd.test.mjs \
+            tests/media-inventory.test.mjs \
+            tests/video-local-closure-parent.test.mjs \
+            tests/local-closure-parent.test.mjs \
+            tests/operations-monitor.test.mjs \
+            tests/managed-closures.test.mjs \
+            tests/external-probe.test.mjs \
+            tests/external-probe-cli.test.mjs \
+            tests/server-availability.test.mjs \
+            tests/chat-lifecycle.test.mjs
