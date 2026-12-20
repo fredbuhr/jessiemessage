@@ -1,0 +1,93 @@
+{
+  "format": "jessiemessage-1161-hosted-startup-observation",
+  "authority": "Startup data reported by the user from the admin technical details. Public checks independent. The administrative display has second precision.",
+  "hosted": {
+    "version": "1.16.1",
+    "commit": "d8ae2142ac750f9bf830e23f409587140fce1614",
+    "nodeVersion": "v24.22.1",
+    "serviceSignal": "available",
+    "startedAtParis": "2026-12-20T15:08:14+01:00",
+    "startedAtSecond": 1797775694
+  },
+  "publishedTree": "61486a65712ce84248a86837c54602d1bc03d8d5",
+  "publicVerification": {
+    "run": 50631794873,
+    "attempt": 2,
+    "job": 156243829716,
+    "commit": "01b1af13a143dbdd361d46f16f58f90bac3c986a",
+    "tree": "5dc84a7ca4d86cb90e591c15cc2d477b1fbb0282",
+    "checks": [
+      {
+        "host": "jessiemessage.com",
+        "path": "/",
+        "time": "2026-12-20T14:10:08.055872+00:00",
+        "ok": true,
+        "http": 200,
+        "tls": "verified"
+      },
+      {
+        "host": "jessiemessage.com",
+        "path": "/api/health",
+        "time": "2026-12-20T14:10:08.500445+00:00",
+        "ok": true,
+        "http": 200,
+        "tls": "verified"
+      },
+      {
+        "host": "jessiemessage.com",
+        "path": "/api/ready",
+        "time": "2026-12-20T14:10:08.800507+00:00",
+        "ok": true,
+        "http": 200,
+        "tls": "verified"
+      },
+      {
+        "host": "jessiemessage.com",
+        "path": "/notification-link.js",
+        "time": "2026-12-20T14:10:09.113157+00:00",
+        "ok": true,
+        "http": 200,
+        "tls": "verified",
+        "assetRelease": "1.16.1"
+      },
+      {
+        "host": "recette.jessiemessage.com",
+        "path": "/",
+        "time": "2026-12-20T14:10:09.416342+00:00",
+        "ok": true,
+        "http": 200,
+        "tls": "verified"
+      },
+      {
+        "host": "recette.jessiemessage.com",
+        "path": "/api/health",
+        "time": "2026-12-20T14:10:09.867110+00:00",
+        "ok": true,
+        "http": 200,
+        "tls": "verified"
+      },
+      {
+        "host": "recette.jessiemessage.com",
+        "path": "/api/ready",
+        "time": "2026-12-20T14:10:10.177441+00:00",
+        "ok": true,
+        "http": 200,
+        "tls": "verified"
+      },
+      {
+        "host": "recette.jessiemessage.com",
+        "path": "/notification-link.js",
+        "time": "2026-12-20T14:10:10.472411+00:00",
+        "ok": true,
+        "http": 200,
+        "tls": "verified",
+        "assetRelease": "1.16.1"
+      }
+    ]
+  },
+  "limitations": [
+    "no independent private log read",
+    "no session or messaging tests on live accounts",
+    "public client file identity alone does not prove process identity"
+  ]
+}

@@ -2,15 +2,14 @@
 
 Révisé le 23 octobre 2026 après l’[audit final de l’ensemble de l’application](AUDIT-FINAL-20261022.md), en conservant la décision de simplifier son périmètre. Le précédent décompte de huit résultats concernait seulement la vidéo et sa qualification ; il ne mesurait pas toutes les fonctions encore absentes. Il est remplacé par le présent plan. Le [bilan initial](BILAN-GLOBAL-20261022.md) conserve l’état de sa livraison180 ; les correctifs182 et les contrôles restants sont décrits ci-dessous. [REPRISE](REPRISE.md) reste l’unique référence de production et des commandes opérateur.
 
-## Correctif 1.16.1 — mise en service
+## Correctif 1.16.1 — enregistrement de la mise en production
 
-1. Vérifier les réglages du service Node.js 239143, conserver les commandes 1.16.0 pour le repli puis [activer la 1.16.1 préparée](REPRISE.md#prochaine-action-chez-infomaniak), commit `d8ae2142ac750f9bf830e23f409587140fce1614`. Ne pas rejouer la préparation.
-2. Confirmer le démarrage, la version, le commit, Node, les deux domaines et leur disponibilité. Pendant l’utilisation habituelle, vérifier les envois, les photos, le rechargement et les refus agrégés.
-3. Une fois le démarrage réel confirmé, qualifier et enregistrer les seules métadonnées de la livraison sans nouveau redémarrage. Vérifier le reçu et actualiser les preuves.
+1. [Enregistrer les métadonnées](REPRISE.md#prochaine-action-chez-infomaniak) du démarrage confirmé le 20 décembre à 15 h 08 min 14 s (Paris), sans nouvelle activation. Vérifier le reçu et la disponibilité des deux domaines puis actualiser les preuves. En cas de retour incertain, examiner l’état existant avant toute nouvelle opération.
+2. Pendant l’utilisation habituelle, vérifier les envois, l’affichage des photos, le rechargement et les refus agrégés.
 
 ## Incident d’accès du 9 novembre et évolution 1.16.0
 
-Incident et livraison clos. La 1.16.0 est active sur les deux domaines et son démarrage est enregistré dans le checkpoint privé. [État et preuves](REPRISE.md#incident-daccès-du-9-novembre-2026)
+Incident et livraison clos. La 1.16.0 a été remplacée le 20 décembre par la 1.16.1. [État et preuves](REPRISE.md#incident-daccès-du-9-novembre-2026)
 
 ## Correctif1.15.1 — livraison terminée
 

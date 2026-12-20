@@ -1,0 +1,19 @@
+{
+  "format": "jessiemessage-1161-native-checkpoint-writer-qualification",
+  "run": 50636016106,
+  "job": 156245314226,
+  "attempt": 1,
+  "conclusion": "success",
+  "jobsPassed": 1,
+  "tests": 19,
+  "passed": 19,
+  "omitted": 0,
+  "nodeVersion": "v24.22.1",
+  "operator": "7b548182750a14c9fc474fc6245e05e450021e79",
+  "operatorTree": "66c349b8703631a485fe5d27f5d023859d3ad8e4",
+  "writerSha256": "1856824b60d96f9579a4830072c0fbbb3512ca49b235ba5fb7a62ad49f3991a7",
+  "writerBytes": 38870,
+  "exactWriterReadback": true,
+  "hostedExecutionPerformedByWorkflow": false,
+  "evidence": "GitHub Actions verified the exact operator with synthetic inputs. Host output is required separately for the metadata write."
+}

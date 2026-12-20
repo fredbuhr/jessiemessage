@@ -1,12 +1,12 @@
 # Reprendre JessieMessage
 
-## Correctif 1.16.1 publié — 13 décembre 2026
+## Correctif 1.16.1 en production — 20 décembre 2026
 
-**Production rétablie le 20 décembre** · La dernière version confirmée est la 1.16.0, commit `d2b57fb88d58aacf64dd51c5d1952c65f5c327ae`, arbre `632ec530d812fa75cf2aa4b603c91c81dcaf7e8e`. Le service Node.js **239143** nommé `recette.jessiemessage.com` dessert aussi `jessiemessage.com`. Les deux domaines partagent la base. L’utilisateur confirme le retour du service. Le relevé privé de ce redémarrage reste à vérifier. La 1.16.1 est publiée depuis le 13 décembre. Sa préparation et son contrôle local ont réussi chez Infomaniak. L’activation et la vérification du démarrage restent à faire.
+**Production confirmée** · Le [relevé d’administration](verification-proofs/jm1161/hosted-startup.json) transmis par l’utilisateur indique la **1.16.1**, commit `d8ae2142ac750f9bf830e23f409587140fce1614`, Node **v24.22.1**, démarrage le **20 décembre à 15 h 08 min 14 s (Paris)**, signal disponible. Les deux domaines partagent toujours le service Node.js 239143 et sa base. L’enregistrement dans le fichier privé de suivi reste à confirmer. Ne pas rejouer la préparation ni redémarrer.
 
 **Stockage** · Après le changement d’identifiant du périphérique, les répertoires photo et vidéo conservaient leurs inodes. Le reçu `REPRISE_1160_OK` confirme la vérification de l’inventaire et le remplacement des deux attestations avec conservation des originaux. Le contrôle local a réussi. Le script n’a modifié ni SQL ni les médias et n’a pas lancé le service. Ne pas le rejouer. [Qualification du 20 décembre à 14 h 08, Paris](https://github.com/fredbuhr/jessiemessage/actions/runs/50629211260) sur `ops/recover-storage-20261220`, [ba4f9d93](https://github.com/fredbuhr/jessiemessage/commit/ba4f9d9384252b192a1a33b10b96476f2d891293), arbre `18bd1143485a3eb73bdb6171ae349efdf86db449`. La raison du changement d’identifiant reste inconnue. La reprise ne prévient pas un nouveau changement.
 
-**Disponibilité à 14 h 33 (Paris)** · [Huit vérifications réussies](https://github.com/fredbuhr/jessiemessage/actions/runs/50631794873) sur `ops/availability-20261220`, [01b1af13](https://github.com/fredbuhr/jessiemessage/commit/01b1af13a143dbdd361d46f16f58f90bac3c986a), arbre `5dc84a7ca4d86cb90e591c15cc2d477b1fbb0282`. Les deux domaines répondent en HTTPS avec la page attendue, les réponses de santé et de disponibilité et le fichier public `/notification-link.js` de la 1.16.0. Ce fichier identifie le client servi. Le contrôle précédent [attendait à tort la même page sur les deux domaines](https://github.com/fredbuhr/jessiemessage/actions/runs/50627141267/job/156230790222). Le contrôle corrigé vérifie `access.html` sur le principal et `index.html` sur l’origine de compatibilité.
+**Disponibilité à 15 h 10 (Paris)** · [Huit vérifications réussies](https://github.com/fredbuhr/jessiemessage/actions/runs/50631794873/job/156243829716) après activation sur `ops/availability-20261220`, révision [01b1af13](https://github.com/fredbuhr/jessiemessage/commit/01b1af13a143dbdd361d46f16f58f90bac3c986a), arbre `5dc84a7ca4d86cb90e591c15cc2d477b1fbb0282`. Les deux domaines servent leur page d’accueil respective, répondent `ok` et `ready` aux contrôles de santé et de disponibilité et fournissent le fichier public `/notification-link.js` de la 1.16.1. Le [contrôle de 14 h 33](https://github.com/fredbuhr/jessiemessage/actions/runs/50631794873/job/156232024484) identifiait le fichier de la 1.16.0 avant la mise à jour. Aucun essai de messagerie avec des comptes réels.
 
 **Version publiée** · [v1.16.1](https://github.com/fredbuhr/jessiemessage/releases/tag/v1.16.1), publication GitHub 479984499 à 02 h 12 min 51 s (Paris), vérifiée comme dernière version. Le tag et la publication ciblent [d8ae2142ac750f9bf830e23f409587140fce1614](https://github.com/fredbuhr/jessiemessage/commit/d8ae2142ac750f9bf830e23f409587140fce1614), arbre `61486a65712ce84248a86837c54602d1bc03d8d5`. Le tag et la publication 1.16.0 sont conservés. Une mise à jour des preuves sur main ne change pas la révision à installer.
 
@@ -14,22 +14,33 @@
 
 **Publication et préparation initiale du 13 décembre** · [Exécution 49049812264](https://github.com/fredbuhr/jessiemessage/actions/runs/49049812264) terminée à 02 h 12 min 57 s (Paris). Les deux contrôles ont réussi avec Node v24.22.1, dont 24 tests de publication et 12 de préparation sur dépôts fictifs. Branche séparée `ops/publish-v1.16.1`, révision [42f0d7e5a2faf053e73a913567761e551c7a0bd8](https://github.com/fredbuhr/jessiemessage/commit/42f0d7e5a2faf053e73a913567761e551c7a0bd8), arbre `61345b20271bbacccf4eb36b73f8b62c38e9c4cd`. Les cinq fichiers relus sont identiques aux sources testées. [Reçu et vérifications](verification-proofs/jm1161/publication-native.json)
 
-### Prochaine action chez Infomaniak
+### Préparation chez Infomaniak
 
 **Préparation réussie le 20 décembre** · [Reçu transmis par l’utilisateur](verification-proofs/jm1161/hosted-preparation.json), vérifié vers 15 h 03 (Paris). L’heure exacte de la préparation n’est pas fournie. `PREPARATION_1161_CHECK_OK` confirme la source et l’arbre publiés, Node v24.22.1, les deux attestations et le contrôle local sans fermeture en attente, démarrage ni effacement. Le script a relu les deux lanceurs. Le calcul du reçu de 4 465 octets à partir des empreintes rapportées et celui du résultat du contrôle local concordent. Les fichiers privés et les champs du Manager ne sont pas directement accessibles ici. **Ne pas rejouer le bloc SSH.**
 
 [Qualification du 20 décembre à 14 h 25, Paris](https://github.com/fredbuhr/jessiemessage/actions/runs/50630916852) sur `ops/preflight-remount-20261220`, [e595436e](https://github.com/fredbuhr/jessiemessage/commit/e595436e6ee341fa526a00475a8d4dd48b67437e), arbre `79c0f9fb7089ef4ce0c1cabc73a1ebb17594614d`. Les douze tests sur dépôts fictifs ont réussi. Cette révision prend en compte les nouvelles attestations de stockage.
 
-1. Vérifier dans [Run/Build](https://manager.infomaniak.com/v3/hosting/1446368/hosting/812119/h3/118579/nodejs/239143/data/advanced-settings/application) du service Node.js **239143** les [commandes 1.16.0](#accès-et-commandes-de-lapplication-active) et le port **3000**. Conserver ces réglages pour le repli. Si l’état diffère ou si une activation a déjà été tentée, vérifier le démarrage avant toute nouvelle action.
-2. Remplacer les deux commandes ensemble. Garder le dossier, le port, la version de Node et l’environnement. Enregistrer et vérifier les valeurs enregistrées.
+### Prochaine action chez Infomaniak
 
-   | Champ | Valeur préparée |
-   | --- | --- |
-   | Exécution | `bash /srv/customer/jessiemessage-private/start-primary-release1161-d8ae2142.sh` |
-   | Build | `bash /srv/customer/jessiemessage-private/check-primary-release1161-d8ae2142.sh` |
+**Enregistrement des métadonnées uniquement** · [19 tests sur 19 réussis](https://github.com/fredbuhr/jessiemessage/actions/runs/50636016106/job/156245314226) le 20 décembre à 15 h 14 (Paris) sur données fictives. Branche `ops/record-v1.16.1`, révision [7b548182](https://github.com/fredbuhr/jessiemessage/commit/7b548182750a14c9fc474fc6245e05e450021e79), arbre `66c349b8703631a485fe5d27f5d023859d3ad8e4`. [Contrôle des sources](verification-proofs/jm1161/writer-native.json). La qualification n’a rien écrit sur l’hébergement.
 
-3. Depuis le [tableau de bord](https://manager.infomaniak.com/v3/hosting/1446368/hosting/812119/h3/118579/nodejs/239143/data/dashboard), redémarrer une seule fois après confirmation de l’enregistrement si aucun redémarrage n’a déjà été lancé. Attendre **Actif**. En cas d’erreur ou d’incertitude, conserver l’état et le contrôler avant toute nouvelle action.
-4. Dans [État du service](https://jessiemessage.com/admin/readiness), ouvrir **Détails techniques**. Relever la version, le commit, Node et la date de démarrage. Contrôler ensuite les deux domaines et confirmer l’identité du processus avant l’enregistrement des métadonnées. [Étapes restantes](PLAN-IMPLEMENTATION.md)
+Dans le [terminal SSH Node.js](https://manager.infomaniak.com/v3/hosting/1446368/hosting/812119/ssh-terminal/Node.js/terminal), exécuter ce bloc **une seule fois** si le démarrage observé est toujours celui du 20 décembre à 15 h 08 min 14 s. Le script lit les millisecondes de l’unique démarrage dans le journal privé et vérifie leur stabilité avant écriture. Il contrôle les sources, les lanceurs, la publication, les dépendances, le stockage et les deux domaines. Il préserve les anciens enregistrements et ne modifie que le suivi privé, sans intervention sur le service, la base ou les médias.
+
+```bash
+env -i PATH=/usr/bin:/bin python3 -IB - <<'JM_RECORD1161'
+import hashlib, urllib.request
+url = "https://raw.githubusercontent.com/fredbuhr/jessiemessage/7b548182750a14c9fc474fc6245e05e450021e79/ops/record-release1161.py"
+with urllib.request.urlopen(url, timeout=30) as r:
+    if r.status != 200 or r.url != url:
+        raise SystemExit("STOP_URL")
+    code = r.read(38871)
+if len(code) != 38870 or hashlib.sha256(code).hexdigest() != "1856824b60d96f9579a4830072c0fbbb3512ca49b235ba5fb7a62ad49f3991a7":
+    raise SystemExit("STOP_EMPREINTE")
+exec(compile(code, "<record-release1161>", "exec"), {"__name__": "__main__"})
+JM_RECORD1161
+```
+
+Attendre le reçu `release1161_metadata_recorded` avec `metadataOnly`, `noRestart` et `publicReady` à vrai, puis vérifier l’empreinte du fichier, l’heure et les deux domaines. Si le reçu manque ou indique un refus, examiner l’état en lecture seule avant de poursuivre. Ne pas rejouer la commande pour découvrir son résultat. [Étapes restantes](PLAN-IMPLEMENTATION.md)
 
 ### Résultats sur données fictives
 
@@ -430,7 +441,9 @@ La [sauvegarde privée D01/D08](verification-proofs/jm182-hosted-privacy-notes.j
 
 Le service Node **239143**, nommé **recette.jessiemessage.com** dans le Manager, dessert aussi **jessiemessage.com**, avec **le même runtime et la même base**. Recette est une origine de compatibilité pour les anciens appareils/PWA/Push, jamais une cible de qualification destructive. Accès directs : [SSH Infomaniak](https://manager.infomaniak.com/v3/hosting/1446368/hosting/812119/ssh-terminal/Node.js/terminal), [Run/Build](https://manager.infomaniak.com/v3/hosting/1446368/hosting/812119/h3/118579/nodejs/239143/data/advanced-settings/application), [tableau de bord Node.js](https://manager.infomaniak.com/v3/hosting/1446368/hosting/812119/h3/118579/nodejs/239143/data/dashboard), [état du service](https://jessiemessage.com/admin/readiness), [tâches](https://jessiemessage.com/admin/tasks), [connexion admin directe](https://jessiemessage.com/admin/login).
 
-Les lanceurs de la version active **1.16.0** sont `bash /srv/customer/jessiemessage-private/start-primary-release1160-d2b57fb8.sh` en **Exécution** et `bash /srv/customer/jessiemessage-private/check-primary-release1160-d2b57fb8.sh` en **Build**, port **3000**. [Préparation et empreintes](verification-proofs/jm1160/hosted-preparation.json) · [Démarrage vérifié](verification-proofs/jm1160/hosted-startup.json)
+**Version active 1.16.1** · Les commandes associées au démarrage confirmé sont `bash /srv/customer/jessiemessage-private/start-primary-release1161-d8ae2142.sh` en **Exécution** et `bash /srv/customer/jessiemessage-private/check-primary-release1161-d8ae2142.sh` en **Build**, port **3000**. [Préparation et empreintes](verification-proofs/jm1161/hosted-preparation.json) · [Démarrage et vérifications publiques](verification-proofs/jm1161/hosted-startup.json)
+
+**Référence antérieure 1.16.0** · Les commandes `bash /srv/customer/jessiemessage-private/start-primary-release1160-d2b57fb8.sh` et `bash /srv/customer/jessiemessage-private/check-primary-release1160-d2b57fb8.sh` sont conservées pour un éventuel repli à évaluer. Aucun retour arrière effectué. [Préparation antérieure](verification-proofs/jm1160/hosted-preparation.json)
 
 Les anciens réglages1113 restent dans leur [guide historique](operations-release1113.md) ; ils ne sont plus les commandes de la version active rapportée. Ne pas redémarrer ni modifier le Manager pour harmoniser la documentation.
 
