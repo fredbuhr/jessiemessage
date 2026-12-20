@@ -274,13 +274,26 @@ class Stage1161Tests(unittest.TestCase):
                     data = json.dumps({kind + 'Root': str(root)}).encode()
                     key = json.dumps([kind, str(root)], ensure_ascii=False, separators=(',', ':')).encode()
                     marker = parent / ('binding-' + m.fingerprint(key) + '.json')
-                    marker.write_bytes(data); marker.chmod(0o600)
+                    record = dict(revision=1, inode=str(root.stat().st_ino), previousDevice='0',
+                                  currentDevice=str(root.stat().st_dev))
+                    marker.write_bytes(json.dumps(record).encode()); marker.chmod(0o600)
                     markers.append(marker)
                     m.STORAGE_MARKER_SHAS[kind] = digest(marker)
                 path = bundle / name
                 path.write_bytes(data); path.chmod(0o600)
                 aggregate.update(name.encode() + b'\0' + str(len(data)).encode() + b'\0' + data)
             m.BUNDLE_SHA = aggregate.hexdigest()
+            m.verify_bindings()
+            for kind, marker in zip(('media', 'video'), markers):
+                initial = marker.read_bytes()
+                record = json.loads(initial)
+                for change in (dict(inode='0'), dict(previousDevice='other', currentDevice='other')):
+                    marker.write_bytes(json.dumps({**record, **change}).encode())
+                    m.STORAGE_MARKER_SHAS[kind] = digest(marker)
+                    with self.assertRaisesRegex(m.StagingRefused, 'storage_remounted_' + kind):
+                        m.verify_bindings()
+                marker.write_bytes(initial)
+                m.STORAGE_MARKER_SHAS[kind] = digest(marker)
             m.verify_bindings()
             markers[0].write_bytes(b'changed')
             with self.assertRaisesRegex(m.StagingRefused, 'binding_changed'):
@@ -292,6 +305,9 @@ class Stage1161Tests(unittest.TestCase):
 
     def test_exact_production_pins(self):
         module = load_helper()
+        self.assertEqual(module.STORAGE_MARKER_SHAS, {
+            'media': '8f09e73556195ec302b97345bcb679d37695e19f879fd359ec16796df6005864',
+            'video': '7315fa0e5777a3605f4d9cbc4ae38c36995fae637e22982815d938c067e1843d'})
         self.assertEqual((module.RELEASE_SOURCE, module.RELEASE_TREE), ('d8ae2142ac750f9bf830e23f409587140fce1614', '61486a65712ce84248a86837c54602d1bc03d8d5'))
         self.assertEqual((module.BASE_SOURCE, module.BASE_TREE), ('d2b57fb88d58aacf64dd51c5d1952c65f5c327ae', '632ec530d812fa75cf2aa4b603c91c81dcaf7e8e'))
         self.assertEqual(module.BASE_LOCK_SHA, 'a8654edc9dec990d4c48c554f1674c76295e7463ac89d20babb881240f3a6a8c')

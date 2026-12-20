@@ -439,10 +439,10 @@ PRECHECK = dict(version=2, type='local_closure_precheck', status='passed', scope
     pendingClosures=False, started=False, erased=False, externalContinuityVerified=False)
 BUNDLE_NAMES = sorted(['runtime-database.json', 'runtime-auth.json', 'runtime-messaging.json',
     'runtime-media.json', 'runtime-notifications.json', 'runtime-crm.json', 'runtime-video.json'])
-STORAGE_MARKER_SHAS = {'media': '77a469a9238ac286d6a2b5e5648a8ba866d524eaeb3788f9b506a2460910a7d4', 'video': '707ac04b285d9df2e45ec9a4847167efdc334b46c09072f3dbc21ec75dd4e2ac'}
+STORAGE_MARKER_SHAS = {'media': '8f09e73556195ec302b97345bcb679d37695e19f879fd359ec16796df6005864', 'video': '7315fa0e5777a3605f4d9cbc4ae38c36995fae637e22982815d938c067e1843d'}
 
-# Same deployment and storage attestations verified at the 1.16.0 activation.
-# The separate hosted entry point checks them without installing new markers.
+# Attestations verified by the offline 1.16.0 recovery on 20 December 2026.
+# Fail before staging if the provider has remounted either directory again.
 def verify_bindings():
     bundle = PRIVATE / 'runtime-video-180'
     private_directory(PRIVATE)
@@ -464,7 +464,13 @@ def verify_bindings():
         private_directory(root.parent)
         identity = json.dumps([kind, str(root)], ensure_ascii=False, separators=(',', ':')).encode()
         sidecar = root.parent / ('binding-' + fingerprint(identity) + '.json')
-        require(regular(sidecar, 0o600, digest_only=True) == STORAGE_MARKER_SHAS[kind], 'binding_changed')
+        raw = regular(sidecar, 0o600)
+        require(fingerprint(raw) == STORAGE_MARKER_SHAS[kind], 'binding_changed')
+        marker = json.loads(raw)
+        current = root.lstat()
+        require(marker.get('revision') == 1 and marker.get('inode') == str(current.st_ino)
+                and str(current.st_dev) in (marker.get('previousDevice'), marker.get('currentDevice')),
+                'storage_remounted_' + kind)
 
 
 def check_prepared(receipt):

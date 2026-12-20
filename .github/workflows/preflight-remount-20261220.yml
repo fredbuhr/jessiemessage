@@ -1,0 +1,24 @@
+name: Verify 1.16.1 preparation after the 1.16.0 storage recovery
+on:
+  push:
+    branches: ["ops/preflight-remount-20261220"]
+    paths:
+      - ".github/workflows/preflight-remount-20261220.yml"
+      - "ops/prepare-release1161.py"
+      - "ops/test-prepare-release1161.py"
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check out operator source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the script and run only synthetic tests
+        run: |
+          sha256sum ops/prepare-release1161.py ops/test-prepare-release1161.py
+          git rev-parse HEAD 'HEAD^{tree}'
+          python3 -IB ops/test-prepare-release1161.py -v
