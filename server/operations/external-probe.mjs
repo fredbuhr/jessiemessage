@@ -76,13 +76,14 @@ async function check(target, fetch, timeoutMilliseconds) {
   const operation = (async () => {
     let response;
     try {
-      response = await fetch(target.url, { method: "GET", redirect: "error", cache: "no-store", credentials: "omit",
+      response = await fetch(target.url, { method: "GET", redirect: "manual", cache: "no-store", credentials: "omit",
         referrerPolicy: "no-referrer", headers: { Accept: "application/json" }, signal: controller.signal });
     } catch { return result(target.name, expired ? "request_timeout" : "network_unavailable"); }
     try {
       if (expired || performance.now() >= deadline) { expired = true; controller.abort(); cancelBody(response); return result(target.name, "request_timeout"); }
       if (!response || typeof response.headers?.get !== "function") return result(target.name, "invalid_response");
-      if (response.redirected === true || response.url && response.url !== target.url) return result(target.name, "redirect_rejected");
+      // Manual mode never follows a redirect; classify it without logging Location.
+      if (response.status >= 300 && response.status < 400 || response.redirected === true || response.url && response.url !== target.url) return result(target.name, "redirect_rejected");
       if (response.status !== 200) return result(target.name, "http_status");
       const cache = response.headers.get("cache-control");
       if (typeof cache !== "string" || !cache.split(",").some((value) => value.trim().toLowerCase() === "no-store")) return result(target.name, "cache_policy");
