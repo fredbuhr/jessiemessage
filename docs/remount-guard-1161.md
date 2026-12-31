@@ -1,6 +1,8 @@
 # Garde de remontage pour JessieMessage 1.16.1
 
-**État : préparé et testé, non activé sur Infomaniak.** Le service existant continue d'utiliser son lanceur habituel tant que la commande du Manager n'est pas changée. Ce garde traite un changement d'identifiant du périphérique de stockage, pas une panne générale de l'hébergeur.
+**État : actif sur Infomaniak depuis le 31 décembre 2026.** Le Manager lance le wrapper privé avant le lanceur original. Le redémarrage a affiché `CURRENT_1161_OK` ; les deux domaines ont réussi les huit [contrôles publics](verification-proofs/jm1161/hosted-remount-guard-20261231.json). Ce garde traite un changement d'identifiant du périphérique de stockage, pas une panne générale de l'hébergeur.
+
+La [PR 155](https://github.com/fredbuhr/jessiemessage/pull/155) a été fusionnée après [CI 5/5](https://github.com/fredbuhr/jessiemessage/actions/runs/53044158503) et [qualification du garde](https://github.com/fredbuhr/jessiemessage/actions/runs/53044124833). Le prévol réel a réussi sans écriture ; la rotation automatique sur un futur remontage n'a été testée que sur des données fictives.
 
 ## Pourquoi
 
@@ -19,7 +21,7 @@ Le lanceur Python, **uniquement si l'administrateur l'active**, vérifie l'empre
 
 Le garde est lié au code applicatif `d8ae2142ac750f9bf830e23f409587140fce1614` (arbre `61486a65712ce84248a86837c54602d1bc03d8d5`), à Node 24.22.1, au lanceur et au reçu 1.16.1 vérifiés. Toute nouvelle version doit régénérer et requalifier ces épingles. L'installation attend les deux fichiers privés `jm-remount-guard1161.mjs` et `jm-start-with-remount-guard1161.py`, chacun en mode 0600, appartenant au compte du service, dans le répertoire privé existant. L'empreinte du garde est inscrite dans le lanceur Python et contrôlée en CI.
 
-Avant activation, vérifier le commit et les SHA-256 des fichiers copiés, l'espace libre, les sauvegardes et le délai de démarrage autorisé par Infomaniak. Conserver les commandes de démarrage et de compilation actuelles. Arrêter le processus dans le Manager, vérifier l'absence d'écoute, puis remplacer **uniquement** la commande d'exécution par :
+Avant une nouvelle activation, vérifier le commit et les SHA-256 des fichiers copiés, l'espace libre, les sauvegardes et le délai de démarrage autorisé par Infomaniak. Conserver les commandes de démarrage et de compilation actuelles. Arrêter le processus dans le Manager, vérifier l'absence d'écoute, puis remplacer **uniquement** la commande d'exécution par :
 
 ```text
 /usr/bin/python3 /srv/customer/jessiemessage-private/jm-start-with-remount-guard1161.py
