@@ -20,7 +20,7 @@ const fixed = [
   ["start-primary-release1161-d8ae2142.sh", "81ddf849c154009f7a6fb4b2b9670a801c8c19cb02117d40efb9a316b1052863", 0o700n],
   ["check-primary-release1161-d8ae2142.sh", "10d459dedbfad07263a8a83e6290a03c1de0e5575a0e59d5c40570819d9c6606", 0o700n],
   ["jm1161-staging.json", "15485417b3da54ea9640af0151db82d4a78c601fd135645c373a4f588cfe4e87", 0o600n],
-  ["jm0702-existing-pc-update.json", "3ca2fd917cac8be4ef980d982e5905c09f2a4ac8c1763b5ff5587f6bea0881cb", 0o600n],
+  ["jm0702-existing-pc-update.json", "4b2251f023d80e1626f1f6a0f16400d8d13e8cbecfe8f30777ea313591b9bc95", 0o600n],
 ];
 const bundle = join(privatePath, "runtime-video-180");
 const operations = join(privatePath, "recurring-backup-052");
