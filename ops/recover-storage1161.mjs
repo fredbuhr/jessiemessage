@@ -490,16 +490,24 @@ async function recover() {
   async function guard() {
     deadline.throwIfAborted();
     const savedPhase = phase;
+    report.guardCheck = "installed";
     await installed();
     phase = savedPhase;
+    report.guardCheck = "startup_log";
     assert(sameStats(idle, await lstat(startupLog, { bigint: true })));
+    report.guardCheck = "sql_snapshot";
     assert(digest(await catalogue(pool, database)) === sqlSignature);
+    report.guardCheck = "closure_journals";
     assert((await journals(binding, crmKey)).signature === initialJournals.signature);
     for (const [i, root] of roots.entries()) {
+      report.guardCheck = "files_" + root.kind;
       assert(await fileSignature(root.path) === beforeFiles[i]);
     }
+    report.guardCheck = "bindings";
     await checkPair(pair);
+    report.guardCheck = "offline";
     await stopped();
+    delete report.guardCheck;
   }
   phase = "stability";
   await guard();
