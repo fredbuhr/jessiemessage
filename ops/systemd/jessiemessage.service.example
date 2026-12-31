@@ -1,0 +1,28 @@
+# EXAMPLE FOR A SEPARATE, QUALIFIED LINUX HOST. NOT FOR INFOMANIAK SHARED HOSTING.
+# The operator must install and validate the private launcher and environment.
+[Unit]
+Description=JessieMessage application
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=jessiemessage
+Group=jessiemessage
+WorkingDirectory=/srv/jessiemessage/current
+EnvironmentFile=/etc/jessiemessage/runtime.env
+ExecStart=/usr/local/libexec/jessiemessage-start
+Restart=always
+RestartSec=10
+# The private launcher may reserve 78 for a proven non-recoverable configuration error.
+RestartPreventExitStatus=78
+TimeoutStopSec=45
+KillSignal=SIGTERM
+NoNewPrivileges=true
+UMask=0077
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
