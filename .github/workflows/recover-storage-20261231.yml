@@ -1,0 +1,48 @@
+name: Qualify JessieMessage 1.16.1 remount recovery
+on:
+  push:
+    branches: ["ops/recover-storage-20261231"]
+    paths:
+      - "ops/recover-storage1161.mjs"
+      - "ops/test-recover-storage1161.mjs"
+      - ".github/workflows/recover-storage-20261231.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  storage-rotation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out operation and its pinned parent
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Use Node.js 24.22.1
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24.22.1"
+          package-manager-cache: false
+      - name: Verify the exact offline operator and production source
+        run: |
+          node --version
+          node --check ops/recover-storage1161.mjs
+          node --check ops/test-recover-storage1161.mjs
+          git rev-parse HEAD 'HEAD^{tree}'
+          sha256sum ops/*recover-storage1161.mjs
+          git worktree add --detach "$RUNNER_TEMP/runtime" d8ae2142ac750f9bf830e23f409587140fce1614
+          chmod 700 "$RUNNER_TEMP/runtime"
+          cd "$RUNNER_TEMP/runtime"
+          test "$(git rev-parse 'HEAD^{tree}')" = "61486a65712ce84248a86837c54602d1bc03d8d5"
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Exercise remount, read-only inspection, refusal and safe resumption on fictitious data
+        run: |
+          TMPDIR="$RUNNER_TEMP" node ops/test-recover-storage1161.mjs "$RUNNER_TEMP/runtime"
+          cd "$RUNNER_TEMP/runtime"
+          git diff --exit-code
+      - name: Check the real application readers and local preflight
+        run: |
+          cd "$RUNNER_TEMP/runtime"
+          node --test tests/storage-root-binding.test.mjs tests/local-closure-cli.test.mjs tests/video-backup-inventory.test.mjs tests/video-local-closure-parent.test.mjs
