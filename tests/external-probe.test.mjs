@@ -14,7 +14,7 @@ test("one anonymous pass checks precisely the fixed public endpoints and returns
   assert.deepEqual(calls.map(([url]) => url), ["https://jessiemessage.com/api/health", "https://jessiemessage.com/api/ready"]);
   for (const [, options] of calls) {
     assert.deepEqual(Object.keys(options).sort(), ["cache", "credentials", "headers", "method", "redirect", "referrerPolicy", "signal"]);
-    assert.equal(options.method, "GET"); assert.equal(options.redirect, "error"); assert.equal(options.credentials, "omit");
+    assert.equal(options.method, "GET"); assert.equal(options.redirect, "manual"); assert.equal(options.credentials, "omit");
     assert.equal(options.cache, "no-store"); assert.equal(options.referrerPolicy, "no-referrer");
     assert.deepEqual(options.headers, { Accept: "application/json" }); assert.ok(options.signal instanceof AbortSignal);
   }
@@ -37,6 +37,18 @@ test("network, DNS, TLS and redirect fetch errors never expose their private det
     assert.deepEqual(codes(value), ["network_unavailable", "network_unavailable"]);
     assert.doesNotMatch(JSON.stringify(value), /private-host|secret|10\.0\.0\.1|certificate/);
   }
+});
+
+test("HTTP redirects are rejected without following or exposing their destination", async () => {
+  const calls = [];
+  const value = await probe(async (url, options) => {
+    calls.push([url, options.redirect]);
+    return new Response(null, { status: 301, headers: { Location: "https://private.invalid/secret" } });
+  });
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(([, redirect]) => redirect === "manual"));
+  assert.deepEqual(codes(value), ["redirect_rejected", "redirect_rejected"]);
+  assert.doesNotMatch(JSON.stringify(value), /private[.]invalid|secret/);
 });
 
 test("custom fetch cannot supply a response already redirected or from another URL", async () => {
