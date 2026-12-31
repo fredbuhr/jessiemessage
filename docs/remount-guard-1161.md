@@ -2,7 +2,7 @@
 
 **État : actif sur Infomaniak depuis le 31 décembre 2026.** Le Manager lance le wrapper privé avant le lanceur original. Le redémarrage a affiché `CURRENT_1161_OK` ; les deux domaines ont réussi les huit [contrôles publics](verification-proofs/jm1161/hosted-remount-guard-20261231.json). Ce garde traite un changement d'identifiant du périphérique de stockage, pas une panne générale de l'hébergeur.
 
-La [PR 155](https://github.com/fredbuhr/jessiemessage/pull/155) a été fusionnée après [CI 5/5](https://github.com/fredbuhr/jessiemessage/actions/runs/53044158503) et [qualification du garde](https://github.com/fredbuhr/jessiemessage/actions/runs/53044124833). Le prévol réel a réussi sans écriture ; la rotation automatique sur un futur remontage n'a été testée que sur des données fictives.
+La [PR 155](https://github.com/fredbuhr/jessiemessage/pull/155) a été fusionnée après [CI 5/5](https://github.com/fredbuhr/jessiemessage/actions/runs/53044158503) et [qualification du garde](https://github.com/fredbuhr/jessiemessage/actions/runs/53044124833). Le prévol réel a réussi sans renouveler d’attestation ; la rotation automatique sur un futur remontage n'a été testée que sur des données fictives.
 
 ## Pourquoi
 
