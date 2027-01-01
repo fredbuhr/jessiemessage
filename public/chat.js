@@ -64,6 +64,7 @@ let videoGallery = null, videoGalleryBusy = false, videoGalleryVersion = 0, vide
 const videoPlayers = new Map();
 let panelObserver = null;
 let panel = null; let panelVersion = 0; let panelBusy = false; let lightboxVersion = 0; let lightboxItem = null;
+let mediaRetryTimer = null;
 let dialogReturnFocus = null; let lightboxReturnFocus = null;
 let lightboxBusy = false, lightboxScrollTop = null, lightboxTouch = null;
 let crm = null;
@@ -257,6 +258,7 @@ function closeLightbox(restoreFocus = true) {
   if (restoreFocus && restoreScroll && belongsTo(currentState(), restoreScroll.id, restoreScroll.epoch)) el("message-scroll").scrollTop = restoreScroll.top;
 }
 function closeMedia(restoreFocus = true) {
+  clearTimeout(mediaRetryTimer); mediaRetryTimer = null;
   panelObserver?.disconnect(); panelObserver = null;
   panelVersion += 1; panel = null; panelBusy = false; ui.forget(el("media-grid")); el("media-grid").replaceChildren();
   if (el("media-dialog").open) el("media-dialog").close();
@@ -871,7 +873,7 @@ function photoStatus(container, source) {
 function canRetryThumbnail(photo) {
   return photo.dataset.failed === "true" && !photo.dataset.retried && thumbnailRetryAt <= Date.now() && sessionRetryAt <= Date.now();
 }
-function loadPhoto(container, media, state, { full = false, current = () => true } = {}) {
+function loadPhoto(container, media, state, { full = false, current = () => true, onFailure = () => {} } = {}) {
   const path = full ? media.fullUrl : media.thumbnailUrl;
   if (container.dataset.failed === "true") container.dataset.retried = "true";
   delete container.dataset.loaded; delete container.dataset.failed;
@@ -881,9 +883,9 @@ function loadPhoto(container, media, state, { full = false, current = () => true
     const image = document.createElement("img"); image.alt = ""; ui.attr(image, "aria-label", full ? "Photo privée agrandie" : "Photo privée"); image.decoding = "async";
     image.width = full ? media.width : media.thumbnailWidth; image.height = full ? media.height : media.thumbnailHeight;
     image.addEventListener("load", () => { if (current()) { container.dataset.loaded = "true"; scheduleRead(); } });
-    image.addEventListener("error", () => { if (current() && container.isConnected) { delete container.dataset.loaded; container.dataset.failed = "true"; photoStatus(container, "Photo indisponible"); imageUrls.remove(path); } });
+    image.addEventListener("error", () => { if (current() && container.isConnected) { delete container.dataset.loaded; container.dataset.failed = "true"; photoStatus(container, "Photo indisponible"); imageUrls.remove(path); onFailure(); } });
     image.src = url; replacePhotoContents(container, image);
-  }).catch((error) => { if (!error.stale && container.isConnected && current()) { container.dataset.failed = "true"; photoStatus(container, "Photo indisponible"); } });
+  }).catch((error) => { if (!error.stale && container.isConnected && current()) { container.dataset.failed = "true"; photoStatus(container, "Photo indisponible"); onFailure(); } });
 }
 function pruneDeletedPhotos(state, deleted = []) {
   let galleryChanged = false, videoGalleryChanged = false;
@@ -1520,6 +1522,7 @@ async function openMedia(kind, opener) {
   closeMedia(false); dialogReturnFocus = opener;
   panel = { kind, conversationId: state.id, epoch: state.epoch, items: [], cursor: null, hasMore: false, range: null };
   el("media-date-filter").hidden = kind !== "gallery"; el("media-month").value = "";
+  el("retry-media").hidden = true; el("retry-media").disabled = false;
   ui.text(el("media-title"), kind === "library" ? "Mes photos" : "Photos de la conversation");
   ui.text(el("media-help"), kind === "library" ? "Tes photos personnelles peuvent être envoyées dans cette conversation. Une photo reçue ne fait pas partie de ta bibliothèque." : "Les photos partagées ici restent accessibles tant que le message et ton accès le permettent.");
   ui.text(el("media-status"), "Chargement…"); el("more-media").hidden = true; el("media-dialog").showModal();
@@ -1528,8 +1531,11 @@ async function openMedia(kind, opener) {
 async function loadMediaPage(more = false) {
   const state = currentState(); const activePanel = panel; const version = panelVersion;
   if (!state || !activePanel || panelBusy || (more && !activePanel.hasMore)) return;
-  const paginator = el("more-media"), restorePaginator = more && document.activeElement === paginator;
+  const paginator = el("more-media"), retry = el("retry-media"), restorePaginator = more && document.activeElement === paginator;
+  const restoreRetry = document.activeElement === retry;
   const oldKeys = new Set(activePanel.items.map((item) => activePanel.kind === "library" ? item.id : item.messageId));
+  clearTimeout(mediaRetryTimer); mediaRetryTimer = null;
+  el("retry-media").hidden = true; el("retry-media").disabled = false;
   panelBusy = true; paginator.disabled = true;
   try {
     const cursor = more ? activePanel.cursor : null;
@@ -1546,12 +1552,33 @@ async function loadMediaPage(more = false) {
     activePanel.items = [...map.values()].slice(-100); activePanel.cursor = activePanel.kind === "library" ? result.nextCursor : result.nextBefore; activePanel.hasMore = result.hasMore;
     notice(activePanel.items.length ? "" : activePanel.kind === "library" ? "Aucune photo dans ta bibliothèque pour le moment." : "Aucune photo partagée dans cette conversation.", false, "media-status");
     renderMediaPanel();
-  } catch (error) { if (panel === activePanel && version === panelVersion) await handleMediaError(error, state, "media-status"); }
+  } catch (error) {
+    if (panel === activePanel && version === panelVersion && !error.stale) {
+      if (error.status === 401 || error.status === 403) await handleMediaError(error, state, "media-status");
+      else {
+        activePanel.retryMore = more;
+        const retry = el("retry-media"), seconds = error.status === 429 ? Math.max(1, error.retryAfter ?? 5) : 0;
+        retry.hidden = false; retry.disabled = seconds > 0;
+        if (seconds) {
+          notice("Chargement limité temporairement. Réessaie dans {seconds} s.", true, "media-status", { seconds: ui.numberParam(seconds) });
+          mediaRetryTimer = setTimeout(() => {
+            if (panel === activePanel && version === panelVersion) {
+              retry.disabled = false; notice("Les photos n’ont pas pu être chargées. Tu peux réessayer.", true, "media-status");
+            }
+            mediaRetryTimer = null;
+          }, seconds * 1000);
+        } else notice("Les photos n’ont pas pu être chargées. Tu peux réessayer.", true, "media-status");
+      }
+    }
+  }
   finally { if (panel === activePanel && version === panelVersion) {
     panelBusy = false; paginator.disabled = false;
     if (restorePaginator && focusWasLost(paginator) && !focusVisible(paginator)) {
       const card = [...el("media-grid").children].find((item) => !oldKeys.has(item.dataset.mediaKey)) ?? [...el("media-grid").children].at(-1);
       if (!focusVisible(card?.querySelector(".photo-open"))) focusVisible(el("close-media"));
+    }
+    if (restoreRetry && focusWasLost(retry) && retry.hidden) {
+      if (!focusVisible(el("media-grid").querySelector(".photo-open"))) focusVisible(el("close-media"));
     }
   } }
 }
@@ -1578,6 +1605,8 @@ function renderMediaPanel() {
     photo.addEventListener("click", () => { void openLightbox({ media, messageId: activePanel.kind === "gallery" ? item.messageId : null, sequence: item.sequence, createdAt: item.createdAt }, state, photo); });
     card.append(photo);
     const caption = document.createElement("p"); ui.text(caption, "{width} × {height} · {date}", { width: ui.numberParam(media.width), height: ui.numberParam(media.height), date: dateParameter(activePanel.kind === "library" ? media.createdAt : item.createdAt, true, activePanel.kind === "gallery") }); card.append(caption);
+    const retry = document.createElement("button"); retry.type = "button"; retry.className = "text-button retry-photo"; retry.hidden = true;
+    ui.text(retry, "Réessayer cette photo"); ui.attr(retry, "aria-label", "Réessayer le chargement de cette photo"); card.append(retry);
     if (activePanel.kind === "library") {
       if (media.sharedHere) { const warning = document.createElement("p"); warning.className = "shared-photo"; ui.text(warning, "Déjà envoyée ici. Renvoyer crée un nouveau message."); card.append(warning); }
       const actions = document.createElement("div"); actions.className = "media-actions";
@@ -1591,10 +1620,23 @@ function renderMediaPanel() {
       remove.addEventListener("click", () => { void removeOwnAsset(media, state, remove); }); actions.append(choose, remove); card.append(actions);
     }
     fragment.append(card);
-    thumbnails.set(photo, () => {
-      const current = () => panel === activePanel && version === panelVersion && photo.isConnected && activePanel.items.includes(item);
-      if (current()) loadPhoto(photo, media, state, { current });
+    const current = () => panel === activePanel && version === panelVersion && photo.isConnected && activePanel.items.includes(item);
+    const loadThumbnail = () => {
+      if (!current()) return;
+      retry.hidden = true;
+      loadPhoto(photo, media, state, { current, onFailure: () => { retry.hidden = false; } });
+    };
+    retry.addEventListener("click", () => {
+      if (!current()) return;
+      const wait = Math.max(thumbnailRetryAt, sessionRetryAt) - Date.now();
+      if (wait > 0) {
+        notice("Chargement limité temporairement. Réessaie dans {seconds} s.", true, "media-status", { seconds: ui.numberParam(Math.ceil(wait / 1000)) }); return;
+      }
+      if (document.activeElement === retry) focusVisible(photo);
+      delete photo.dataset.failed; delete photo.dataset.retried;
+      notice("", false, "media-status"); loadThumbnail();
     });
+    thumbnails.set(photo, loadThumbnail);
   }
   ui.forget(el("media-grid")); el("media-grid").replaceChildren(fragment); el("more-media").hidden = !activePanel.hasMore;
   if (typeof IntersectionObserver === "function") {
@@ -2913,6 +2955,9 @@ el("cancel-image").addEventListener("click", () => {
 el("open-library").addEventListener("click", () => { closeComposerTools(); void openMedia("library", el("open-composer-tools")); });
 el("open-gallery").addEventListener("click", () => { const opener = menuReturnFocus(); closeChatMenu(); void openMedia("gallery", opener); });
 el("close-media").addEventListener("click", () => closeMedia());
+el("retry-media").addEventListener("click", () => {
+  if (panel && !panelBusy && !el("retry-media").disabled) void loadMediaPage(Boolean(panel.retryMore));
+});
 el("photo-batch-clear").addEventListener("click", () => { const state = currentState(); if (state?.photoBatch && !state.photoBatch.started && !sendBusy) { discardPhotoBatch(state); renderMeta(state); focusComposer(); } });
 el("media-month").addEventListener("change", changeGalleryMonth);
 el("clear-media-date").addEventListener("click", () => { el("media-month").value = ""; changeGalleryMonth(); });

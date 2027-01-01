@@ -397,6 +397,73 @@ function libraryHarness({ paginated = false } = {}) {
   } });
 }
 
+test("the photo picker can retry a failed first page without losing the conversation draft", async () => {
+  let lists = 0;
+  const f = liveHarness({ intercept(path) {
+    if (path === "/api/media/client/capabilities") return response(200, { enabled: true });
+    if (path.includes("/assets?")) return ++lists === 1 ? response(503, { error: "media_unavailable" })
+      : response(200, { assets: [libraryAsset()], hasMore: false, nextCursor: null });
+    if (path.endsWith("/thumb")) return photoResponse();
+    return undefined;
+  } });
+  await flush(); f.element("message-body").value = "Brouillon fictif";
+  await f.click("open-library");
+  assert.equal(f.element("media-dialog").open, true);
+  assert.equal(f.element("retry-media")?.hidden, false, "a failed list offers an explicit retry");
+  await f.click("retry-media");
+  assert.equal(lists, 2);
+  assert.equal(f.element("media-grid").children.length, 1);
+  assert.ok(f.element("media-grid").querySelector("img"));
+  assert.equal(f.element("message-body").value, "Brouillon fictif");
+  assert.equal(f.state.posts, 0, "retrying a read never sends a message");
+});
+
+test("a failed library thumbnail can be retried without reloading or sending the photo", async () => {
+  let thumbs = 0;
+  const f = liveHarness({ intercept(path) {
+    if (path === "/api/media/client/capabilities") return response(200, { enabled: true });
+    if (path.includes("/assets?")) return response(200, { assets: [libraryAsset()], hasMore: false, nextCursor: null });
+    if (path.endsWith("/thumb")) return ++thumbs === 1 ? response(503, { error: "media_unavailable" }) : photoResponse();
+    return undefined;
+  } });
+  await flush(); await f.click("open-library");
+  const card = f.element("media-grid").children[0], retry = card.querySelector(".retry-photo");
+  assert.ok(retry && !retry.hidden, "a failed thumbnail offers a retry");
+  for (const handler of retry.events.get("click")) handler({ currentTarget: retry });
+  await flush();
+  assert.equal(thumbs, 2);
+  assert.ok(card.querySelector("img"));
+  assert.equal(retry.hidden, true);
+  assert.equal(f.state.posts, 0);
+});
+
+test("retry respects a rate limit and preserves the previous library page", async () => {
+  let lists = 0;
+  const f = liveHarness({ intercept(path) {
+    if (path === "/api/media/client/capabilities") return response(200, { enabled: true });
+    if (path.includes("/assets?")) {
+      lists += 1;
+      if (lists === 1) return response(200, { assets: [libraryAsset(801)], hasMore: true, nextCursor: id(801) });
+      if (lists === 2) return { ...response(429, { error: "media_rate_limit" }), headers: { get: () => "7" } };
+      return response(200, { assets: [libraryAsset(802)], hasMore: false, nextCursor: null });
+    }
+    if (path.endsWith("/thumb")) return photoResponse();
+    return undefined;
+  } });
+  await flush(); await f.click("open-library"); await f.click("more-media");
+  assert.equal(f.element("media-grid").children.length, 1);
+  assert.equal(f.element("retry-media").hidden, false);
+  assert.equal(f.element("retry-media").disabled, true);
+  await f.click("retry-media"); assert.equal(lists, 2);
+  await f.advance(7000);
+  assert.equal(f.element("retry-media").disabled, false);
+  await f.click("retry-media");
+  assert.equal(lists, 3);
+  assert.equal(f.element("media-grid").children.length, 2);
+  assert.match(f.calls.filter(call => call.path.includes("/assets?")).at(-1).path, /afterId=/);
+  assert.equal(f.state.posts, 0);
+});
+
 test("media pagination ending focuses its newly loaded photo and does not move focus outside the dialog", async () => {
   const f = libraryHarness({ paginated: true }); await flush(); await f.click("open-library");
   f.element("more-media").focus(); await f.click("more-media");

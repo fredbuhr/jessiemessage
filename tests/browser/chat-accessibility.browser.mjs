@@ -43,6 +43,10 @@ function media(role) {
     thumbnailBytes: jpeg.length, createdAt: fixture.now + 3000, sharedHere: true,
     fullUrl: `${prefix}/full`, thumbnailUrl: `${prefix}/thumb` };
 }
+function ownedPhoto(role, number = 0) {
+  const assetId = id(300 + number), base = `/api/media/${role}/assets/${assetId}`;
+  return { ...media(role), id: assetId, sharedHere: false, fullUrl: `${base}/full`, thumbnailUrl: `${base}/thumb` };
+}
 function galleryPhoto(role, seq) {
   const messageId = id(200 + seq), full = `/api/media/${role}/conversations/${conversationId}/messages/${messageId}`;
   return { messageId, sequence: String(seq), sender: "peer", createdAt: seq === 1 ? Date.UTC(2020,0,15,12) : fixture.now + seq * 1000,
@@ -375,7 +379,18 @@ async function startFixtureServer() {
             const limit = Number(url.searchParams.get("limit") ?? 50); items = items.slice(0,limit);
             sendJson(200, { items, nextBefore: null, hasMore: false }); return;
           }
-          if (suffix === "/assets") { sendJson(200, { assets: fixture.historyAcknowledgement ? [media(role)] : [], nextCursor: null, hasMore: false }); return; }
+          if (suffix === "/assets") {
+            if (fixture.ownedLibrary) {
+              if (fixture.failLibraryOnce) { fixture.failLibraryOnce = false; sendJson(503, { error: "media_unavailable" }); return; }
+              sendJson(200, { assets: [ownedPhoto(role), ownedPhoto(role, 1)], nextCursor: null, hasMore: false }); return;
+            }
+            sendJson(200, { assets: fixture.historyAcknowledgement ? [media(role)] : [], nextCursor: null, hasMore: false }); return;
+          }
+          if (fixture.ownedLibrary && new RegExp(`^/assets/${id(300)}|^/assets/${id(301)}`).test(suffix)
+            && /^\/assets\/[a-f0-9]{32}\/(thumb|full)$/.test(suffix)) {
+            if (fixture.failThumbOnce && suffix.endsWith("/thumb")) { fixture.failThumbOnce = false; sendJson(503, { error: "media_unavailable" }); return; }
+            response.writeHead(200, { "Content-Type": "image/jpeg" }); response.end(jpeg); return;
+          }
           if ([`/conversations/${conversationId}/messages/${photoMessageId}/thumb`, `/conversations/${conversationId}/messages/${photoMessageId}/full`, ...(fixture.photoSeries ? [`/conversations/${conversationId}/messages/${id(201)}/full`, `/conversations/${conversationId}/messages/${id(201)}/thumb`] : []), ...(fixture.photoNeighbor ? [`/conversations/${conversationId}/messages/${fixture.photoNeighbor.messageId}/full`] : [])].includes(suffix)) {
             if (suffix.endsWith("/full")) { fixture.photoNeighborReads ??= []; fixture.photoNeighborReads.push(suffix); }
             response.writeHead(200, { "Content-Type": "image/jpeg" }); response.end(jpeg); return;
@@ -1119,6 +1134,30 @@ test("Chrome: a notification reaches its exact old message for each role, direct
       await waitUntil(() => page.execute("return location.pathname===arguments[0]&&location.hash===''&&!!document.querySelector('#messages [data-sequence=\"1\"].notification-target');", path), "exact notification message after live session proof");
       assert.equal(await page.execute("return document.activeElement.dataset.sequence"), "1");
       assert.equal(fixture.loginRequests, signedIn ? 0 : 1);
+      await noJavascriptErrors(page);
+    } finally { await page.close(); }
+  }
+});
+
+test("Chrome: retry the owned photo list and thumbnail before choosing, without sending", { timeout: 60000 }, async () => {
+  for (const role of ["client", "admin"]) {
+    resetFixture(); fixture.ownedLibrary = true; fixture.failLibraryOnce = true; fixture.failThumbOnce = true;
+    const page = await browser(390);
+    try {
+      await loaded(page, role === "admin" ? "/admin/messages" : "/messages");
+      if (role === "admin") await page.click(".contact");
+      await waitUntil(() => page.execute("return !document.querySelector('#message-body').disabled"), "conversation can send");
+      await page.type("#message-body", "Fictional draft");
+      await clickComposerAction(page, "#open-library");
+      await waitUntil(() => page.execute("return !document.querySelector('#retry-media').hidden"), "list failure offers retry");
+      await page.click("#retry-media");
+      await waitUntil(() => page.execute("return !!document.querySelector('#media-grid .retry-photo:not([hidden])')"), "thumbnail failure offers retry");
+      await page.click("#media-grid .retry-photo:not([hidden])");
+      await waitUntil(() => page.execute("return [...document.querySelectorAll('#media-grid .photo-open img')].filter(image=>image.complete&&image.naturalWidth>0).length===2"), "both owned thumbnails decode");
+      await page.click("#media-grid [data-media-action=choose]");
+      await waitUntil(() => page.execute("const image=document.querySelector('#image-preview img');return !!image&&image.complete&&image.naturalWidth>0"), "chosen owned photo preview decodes");
+      assert.equal(await page.execute("return document.querySelector('#message-body').value"), "Fictional draft");
+      assert.equal(fixture.messageRequests.length, 0, "selection and retry never send");
       await noJavascriptErrors(page);
     } finally { await page.close(); }
   }
